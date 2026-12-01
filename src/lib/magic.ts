@@ -66,15 +66,27 @@ const sortedTeamIds = (teams: Team[]) => teams.map((t) => t.id).sort();
  * ahead (`tiesAhead`), and "eliminated" counts none of them; where only the other side holds, the
  * answer is that the tiebreakers decide (`MagicResult.tiebreak`).
  */
+/**
+ * Each team's losses at the end of a branch, as far as its points say: the fewest and the most it
+ * can have (`lossRange` in `solveCutoff`). One number where its points settle it.
+ */
+type LossRange = { least: PointsMap; most: PointsMap };
+
 const rankOfTeam = (
   teamId: string,
   points: PointsMap,
-  losses: PointsMap | null,
+  losses: LossRange | null,
   teams: Team[],
-  tiesAhead: boolean
+  tiesAhead: boolean,
+  /**
+   * Where a team's losses are a range, which end to read: the team's most against each rival's
+   * fewest, the worst it can be, for a claim about every way things can go; or its fewest against
+   * their most, for whether any way puts it in.
+   */
+  worst: boolean
 ) => {
   const my = points[teamId] ?? 0;
-  const myLosses = losses?.[teamId] ?? 0;
+  const mine = losses ? ((worst ? losses.most : losses.least)[teamId] ?? 0) : 0;
   let above = 0;
   for (const t of teams) {
     if (t.id === teamId) continue;
@@ -83,9 +95,9 @@ const rankOfTeam = (
     else if (p === my) {
       // The table's next step after points (`rankTeams`): fewer losses goes ahead, before any
       // tiebreaker. Only a tie on both, or losses not known, is the tiebreakers' to settle.
-      const l = losses?.[t.id] ?? 0;
-      if (losses && l !== myLosses) {
-        if (l < myLosses) above += 1;
+      const theirs = losses ? ((worst ? losses.least : losses.most)[t.id] ?? 0) : 0;
+      if (losses && theirs !== mine) {
+        if (theirs < mine) above += 1;
       } else if (tiesAhead) above += 1;
     }
   }
@@ -95,8 +107,8 @@ const rankOfTeam = (
 /**
  * Exact playoff-math solver.
  *
- * Complexity is exponential in remaining games: O(branches^G), where branches is 2 (W/L)
- * or 3 (W/L/T when tiePoints > 0) and G is remaining.length.
+ * Complexity is exponential in remaining games: O(3^G), a win either way or a tie, where G is
+ * remaining.length.
  *
  * Guardrails:
  * - Memoization collapses many equivalent states and is effective in practical schedules.
@@ -128,27 +140,107 @@ const solveCutoff = (
 
   const ids = sortedTeamIds(teams);
   /*
-   * Each team's losses at the end of a branch, where they can be known from its points alone: with
-   * ties worth nothing, the points a team gains are its wins, every game left is played by the end,
-   * and so its losses are its losses so far plus its games left less those wins. Carrying losses
-   * through the search instead multiplied the states it remembers, and made the exact answer ten
-   * times slower on a full table; read off the points, they cost nothing. Where a tie scores,
-   * points cannot tell a win from two ties, so losses go unread and a level finish on points is
-   * left to the tiebreakers, as before.
+   * Each team's losses at the end of a branch, as far as they can be read from its points alone:
+   * with ties worth nothing, the points a team gains are its wins, and every game left is played by
+   * the end. Carrying losses through the search instead multiplied the states it remembers, and
+   * made the exact answer ten times slower on a full table; read off the points, they cost nothing.
+   *
+   * What the points do not say is how the games it did not win went, lost or tied, since a tie is
+   * worth what a loss is. So a team's losses are a range. This used to read every one as a loss,
+   * and the search below played no tie at all where a tie scores nothing, as if such a game could
+   * not end level. It can, and the forecast draws it. Three teams at 3-1-1, 3-1 and 3-1 with the
+   * last two to meet: either winning leaves the first second, and it was told "Already clinched" at
+   * a cut of two; level, all three end 3-1-1 and the tiebreakers decide. Over 1,500 random leagues
+   * at Tie Points 0, each claim checked against every way the season could end, 296 claims were
+   * wrong; none is now (`magic.test.ts` holds the case above).
+   *
+   * The range is as narrow as the wins allow, because a win is somebody's loss. For each pair with
+   * games left between them, how many of those one side won is held between a least and a most:
+   * no more than they play, than the winner's wins, or than the games the other side did not win
+   * off it; and no fewer than the wins the winner could not have taken off anyone else. Each of
+   * those narrows the others, so they are worked round until nothing moves. A team's losses are
+   * then the sum over its rivals. With one game left that is one number; so it is down a chain,
+   * where one team's only win must have been over a second, whose own must then have been over a
+   * third. The team asked about is one number always: its own losses are counted as the search
+   * goes (`forcedLosses`). Where a tie scores, points cannot tell a win from two ties, so losses
+   * go unread and a level finish on points is left to the tiebreakers, as before.
    */
-  const gamesLeft: PointsMap = {};
+  /** Each pairing with games left, both ways round: `winner` over `loser`, of `games` between them. */
+  const pairings: { winner: string; loser: string; games: number; back: number }[] = [];
+  const pairingOf = new Map<string, number>();
   remaining.forEach((game) => {
-    gamesLeft[game.away] = (gamesLeft[game.away] ?? 0) + 1;
-    gamesLeft[game.home] = (gamesLeft[game.home] ?? 0) + 1;
-  });
-  const lossesAtEnd = (points: PointsMap): PointsMap | null => {
-    if (settings.tiePoints > 0 || settings.winPoints <= 0) return null;
-    const out: PointsMap = {};
-    teams.forEach((team) => {
-      const wins = ((points[team.id] ?? 0) - (base[team.id] ?? 0)) / settings.winPoints;
-      out[team.id] = team.l + (gamesLeft[team.id] ?? 0) - wins;
+    [
+      [game.away, game.home],
+      [game.home, game.away],
+    ].forEach(([winner, loser]) => {
+      if (!winner || !loser) return;
+      const key = `${winner}>${loser}`;
+      const at = pairingOf.get(key);
+      if (at !== undefined) {
+        const held = pairings[at];
+        if (held) held.games += 1;
+        return;
+      }
+      pairingOf.set(key, pairings.length);
+      pairings.push({ winner, loser, games: 1, back: -1 });
     });
-    return out;
+  });
+  pairings.forEach((pairing) => {
+    pairing.back = pairingOf.get(`${pairing.loser}>${pairing.winner}`) ?? -1;
+  });
+  const readsLosses = settings.tiePoints <= 0 && settings.winPoints > 0;
+  const lossRange = (points: PointsMap, ownLosses: number): LossRange => {
+    const wins = new Map<string, number>();
+    const winsOf = (id: string) => {
+      const known = wins.get(id);
+      if (known !== undefined) return known;
+      const won = Math.round(((points[id] ?? 0) - (base[id] ?? 0)) / settings.winPoints);
+      wins.set(id, won);
+      return won;
+    };
+    const fewest = pairings.map(() => 0);
+    const most = pairings.map((pairing) => Math.min(pairing.games, winsOf(pairing.winner)));
+    // Worked round until nothing moves; each pass only narrows, so it ends.
+    for (let moved = true; moved;) {
+      moved = false;
+      const fewestBy = new Map<string, number>();
+      const mostBy = new Map<string, number>();
+      pairings.forEach((pairing, at) => {
+        fewestBy.set(pairing.winner, (fewestBy.get(pairing.winner) ?? 0) + (fewest[at] ?? 0));
+        mostBy.set(pairing.winner, (mostBy.get(pairing.winner) ?? 0) + (most[at] ?? 0));
+      });
+      pairings.forEach((pairing, at) => {
+        const won = winsOf(pairing.winner);
+        const low = fewest[at] ?? 0;
+        const high = most[at] ?? 0;
+        // Its other wins at their most leave these; its other wins at their fewest allow these.
+        const least = Math.max(low, won - ((mostBy.get(pairing.winner) ?? 0) - high));
+        const atMost = Math.min(
+          high,
+          won - ((fewestBy.get(pairing.winner) ?? 0) - low),
+          pairing.games - (fewest[pairing.back] ?? 0)
+        );
+        if (least !== low || atMost !== high) moved = true;
+        fewest[at] = least;
+        most[at] = Math.max(least, atMost);
+      });
+    }
+    const least: PointsMap = {};
+    const mostLost: PointsMap = {};
+    pairings.forEach((pairing, at) => {
+      least[pairing.loser] = (least[pairing.loser] ?? 0) + (fewest[at] ?? 0);
+      mostLost[pairing.loser] = (mostLost[pairing.loser] ?? 0) + (most[at] ?? 0);
+    });
+    const range: LossRange = { least: {}, most: {} };
+    teams.forEach((team) => {
+      if (team.id === teamId) {
+        range.least[team.id] = range.most[team.id] = team.l + ownLosses;
+        return;
+      }
+      range.least[team.id] = team.l + (least[team.id] ?? 0);
+      range.most[team.id] = team.l + (mostLost[team.id] ?? 0);
+    });
+    return range;
   };
   const memo = new Map<string, boolean>();
   const finalRank =
@@ -174,8 +266,29 @@ const solveCutoff = (
       if (ownWins < requiredOwnWins || forcedLosses < extraForcedLosses) return mode === "all";
       // A season with nothing left is the table's to answer, tiebreakers and all.
       if (finalRank !== undefined) return finalRank <= settings.goldCutoff;
+      /*
+       * Who lost is worked out only where it can matter: with enough teams above on points alone
+       * the team is out, and with too few above or level it is in, whoever lost what. That is most
+       * endings, and working the losses out for every one of them made the search several times
+       * slower than where a tie scores.
+       */
+      if (readsLosses) {
+        const my = points[teamId] ?? 0;
+        let above = 0;
+        let level = 0;
+        for (const team of teams) {
+          if (team.id === teamId) continue;
+          const theirs = points[team.id] ?? 0;
+          if (theirs > my) above += 1;
+          else if (theirs === my) level += 1;
+        }
+        if (above >= settings.goldCutoff) return false;
+        if (above + level < settings.goldCutoff) return true;
+      }
+      // "all" is a claim about every way a branch's games can have gone, "any" about one of them.
+      const range = readsLosses ? lossRange(points, forcedLosses) : null;
       return (
-        rankOfTeam(teamId, points, lossesAtEnd(points), teams, tiesAhead) <= settings.goldCutoff
+        rankOfTeam(teamId, points, range, teams, tiesAhead, mode === "all") <= settings.goldCutoff
       );
     }
 
@@ -203,17 +316,16 @@ const solveCutoff = (
       },
     ];
 
-    if (settings.tiePoints > 0) {
-      outcomes.push({
-        next: {
-          ...points,
-          [g.away]: (points[g.away] ?? 0) + settings.tiePoints,
-          [g.home]: (points[g.home] ?? 0) + settings.tiePoints,
-        },
-        own: ownWins,
-        loss: forcedLosses,
-      });
-    }
+    // And level, whatever a tie is worth: a game can end so where it scores nothing.
+    outcomes.push({
+      next: {
+        ...points,
+        [g.away]: (points[g.away] ?? 0) + settings.tiePoints,
+        [g.home]: (points[g.home] ?? 0) + settings.tiePoints,
+      },
+      own: ownWins,
+      loss: forcedLosses,
+    });
 
     const result =
       mode === "any"
@@ -503,16 +615,15 @@ const lastGameNeeds = (
   cutoff: number,
   settings: Settings
 ): NeededResult[] | null => {
-  const ways = [game.away, game.home, ...(settings.tiePoints > 0 ? [null] : [])].map(
-    (winnerId) => ({
-      winnerId,
-      ...lastGameChances(teamId, teams, game, winnerId, cutoff, settings),
-    })
-  );
+  // Either side winning, or level: the game can end so whatever a tie is worth.
+  const ways = [game.away, game.home, null].map((winnerId) => ({
+    winnerId,
+    ...lastGameChances(teamId, teams, game, winnerId, cutoff, settings),
+  }));
   if (!ways.some((way) => way.possible) || ways.every((way) => way.sure)) return null;
   const possible = (winnerId: string | null) =>
     ways.some((way) => way.winnerId === winnerId && way.possible);
-  const orTie = settings.tiePoints > 0 && possible(null);
+  const orTie = possible(null);
   const owed = owing(game) === null ? {} : { owed: 1 };
   return [
     [game.away, game.home],
@@ -563,7 +674,7 @@ export const neededResults = (
     const rest = games.filter((other) => other !== game);
     const stillIn = (winnerId: string | null) =>
       solveCutoff(teamId, after(teams, game, winnerId), rest, effective, 0, 0, "any", false);
-    const tieEnough = settings.tiePoints > 0 && stillIn(null);
+    const tieEnough = stillIn(null);
     [
       [game.away, game.home],
       [game.home, game.away],

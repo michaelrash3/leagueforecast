@@ -308,12 +308,17 @@ describe("the season's last game owed beyond the schedule, needed won", () => {
     w7: final(10, 0),
   };
 
-  it("names the team that owes it where its win is what another team needs", () => {
-    const noTies = league(games, 3, FIVE, scores, 0);
-    expect(noTies.status("A")).toBe("In");
-    expect(noTies.needs("A")).toEqual(["Eagles to win their game not yet on the schedule"]);
+  it("names the team that owes it where its not losing is what another team needs", () => {
+    /*
+     * Ties worth nothing. The game can still end level, and that lifts the Eagles clear as a win
+     * does: 2-0-1 against two teams at 2-1 is level on points and ahead on fewer losses. This read
+     * "Eagles to win" while the search played no tie where a tie scores nothing.
+     */
+    const worthless = league(games, 3, FIVE, scores, 0);
+    expect(worthless.status("A")).toBe("In");
+    expect(worthless.needs("A")).toEqual(["Eagles not to lose their game not yet on the schedule"]);
     // The same game is the Bears' way in the other way round.
-    expect(noTies.needs("B")).toEqual(["Eagles to lose their game not yet on the schedule"]);
+    expect(worthless.needs("B")).toEqual(["Eagles to lose their game not yet on the schedule"]);
   });
 
   it("asks it only not to lose where a tie lifts it clear too", () => {

@@ -298,6 +298,147 @@ describe("eliminationNumberForGold", () => {
   });
 });
 
+/*
+ * Tie Points 0. A tie is worth what a loss is, and a game can still end in one; the forecast draws
+ * it. The search played wins and losses alone there, and read every game a team did not win as a
+ * loss, so a league that had had a tie could be told "Already clinched" or "Already eliminated"
+ * by a table one level game from saying otherwise.
+ */
+describe("the exact answers where a tie scores nothing", () => {
+  const five: TeamBase[] = ["X", "Y", "Z", "P", "Q"].map((id) => ({ id, name: id }));
+  const worthless = { ...DEFAULT_SETTINGS, winPoints: 1, tiePoints: 0 };
+  type Played = [away: string, home: string, awayRuns: number, homeRuns: number];
+  const leagueOf = (clubs: TeamBase[], played: Played[], left: [string, string][]) => {
+    const games: Matchup[] = [
+      ...played.map(([away, home], at) => ({ id: `g${at}`, date: "5/1", away, home })),
+      ...left.map(([away, home], at) => ({ id: `r${at}`, date: "6/1", away, home })),
+    ];
+    const logs = Object.fromEntries(
+      played.map(([, , away, home], at) => [`g${at}`, finalLog(away, home)])
+    );
+    return {
+      table: rankTeams(
+        calculateTeams(clubs, games, logs, worthless),
+        rankOptionsFromSettings(worthless)
+      ),
+      remaining: games.slice(played.length),
+    };
+  };
+
+  it("does not call a team clinched that one level game puts third of three", () => {
+    // X is 3-1-1 and done, with the worst run differential of the three; Y and Z are 3-1 and meet.
+    // Either winning leaves X second. Level, all three end 3-1-1 and X is third.
+    const { table, remaining } = leagueOf(
+      five,
+      [
+        ["X", "P", 2, 1],
+        ["X", "Q", 3, 2],
+        ["P", "X", 0, 1],
+        ["X", "Y", 0, 9],
+        ["Q", "X", 4, 4],
+        ["Y", "P", 9, 1],
+        ["Q", "Y", 1, 9],
+        ["Y", "Z", 5, 6],
+        ["Z", "P", 9, 1],
+        ["Z", "Q", 9, 1],
+        ["P", "Z", 5, 4],
+      ],
+      [["Y", "Z"]]
+    );
+    expect(table.map((team) => `${team.id} ${team.w}-${team.l}-${team.t}`).slice(0, 3)).toEqual([
+      "Y 3-1-0",
+      "Z 3-1-0",
+      "X 3-1-1",
+    ]);
+    const magic = magicForGold("X", table, remaining, 2, worthless);
+    expect(magic.description).toBe(
+      "Level for the last Gold Bracket spot at worst; the tiebreakers decide."
+    );
+    expect(eliminationNumberForGold("X", table, remaining, 2, worthless).description).toBe(
+      "Its own losses cannot eliminate it, but other results still can."
+    );
+  });
+
+  it("does not call a team eliminated that one level game puts first", () => {
+    // The same three with X's run differential the best, and one place: either winning goes
+    // past X, and level leaves X first of three at 3-1-1.
+    const { table, remaining } = leagueOf(
+      five,
+      [
+        ["X", "P", 9, 1],
+        ["X", "Q", 9, 1],
+        ["P", "X", 0, 9],
+        ["X", "Y", 2, 3],
+        ["Q", "X", 4, 4],
+        ["Y", "P", 2, 1],
+        ["Q", "Y", 1, 2],
+        ["Y", "Z", 2, 3],
+        ["Z", "P", 2, 1],
+        ["Z", "Q", 2, 1],
+        ["P", "Z", 5, 4],
+      ],
+      [["Y", "Z"]]
+    );
+    const elimination = eliminationNumberForGold("X", table, remaining, 1, worthless);
+    expect(elimination.description).toBe(
+      "Only a won tiebreak can still put the team in the Gold Bracket."
+    );
+    // What it needs is the level game: neither side to lose.
+    expect(
+      neededResults("X", table, remaining, 1, worthless)?.map(
+        (need) => `${need.side} over ${need.against}${need.orTie ? " or level" : ""}`
+      )
+    ).toEqual(["Y over Z or level", "Z over Y or level"]);
+  });
+
+  /*
+   * Fewer losses still goes ahead on level points, wherever the wins say who lost. Here they do
+   * down a chain: with T0, T2 and T4 each winning once, T2's only game was against T0, so T0's
+   * win was over T4, and T4's over T3. T3 and T4 end with three losses, level with T5 and not
+   * ahead of it, so T5 is fifth of six at worst but for a tiebreak. Read loosely, T3 and T4 could
+   * each have tied, both went ahead, and T5 was told it could not clinch at all.
+   */
+  it("reads who lost off the wins, down a chain of them", () => {
+    const six: TeamBase[] = [0, 1, 2, 3, 4, 5].map((at) => ({ id: `T${at}`, name: `T${at}` }));
+    const { table, remaining } = leagueOf(
+      six,
+      [
+        ["T0", "T3", 10, 2],
+        ["T2", "T0", 6, 5],
+        ["T1", "T2", 10, 3],
+        ["T3", "T5", 7, 2],
+        ["T5", "T3", 12, 3],
+        ["T0", "T1", 0, 4],
+        ["T2", "T4", 6, 4],
+        ["T0", "T5", 2, 1],
+        ["T2", "T4", 3, 9],
+        ["T1", "T3", 2, 2],
+        ["T1", "T5", 2, 1],
+        ["T3", "T4", 11, 2],
+        ["T5", "T2", 11, 4],
+      ],
+      [
+        ["T3", "T4"],
+        ["T0", "T2"],
+        ["T0", "T4"],
+      ]
+    );
+    expect(magicForGold("T5", table, remaining, 5, worthless).description).toBe(
+      "Level for the last Gold Bracket spot at worst; the tiebreakers decide."
+    );
+  });
+
+  it("still calls a team clinched that no result, level or not, can put out", () => {
+    // A is 2-0 and done; C and D meet in the one game left, and neither can reach two wins.
+    const live = calculateTeams(teams, matchups, {
+      g1: finalLog(5, 0),
+      g3: finalLog(5, 0),
+      g4: finalLog(4, 2),
+    });
+    expect(magicForGold("A", live, matchups.slice(1, 2), 2, worthless).type).toBe("clinched");
+  });
+});
+
 describe("eliminationNumberForGold, for a team with nothing left to lose", () => {
   /*
    * A has played its last game; B can still win two. One place goes through. No number of A's own
