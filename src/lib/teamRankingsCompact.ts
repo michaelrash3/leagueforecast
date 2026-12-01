@@ -925,10 +925,14 @@ export const markPlaceholders = (teams: ScoutTeam[]): ScoutTeam[] =>
      * before their own schedule was pulled, which left 39 real clubs out of the rankings with
      * nothing on screen to say why. So the id clears the mark as well as preventing it: the mark
      * is a reading of a name, and an id is not a reading of anything.
+     *
+     * `nameOnly` with it, for the same reason and the same harm. Nothing sets it on a club that
+     * keeps an id, but a fold once left it on one (`mergeScoutTeams`: a pulled club renamed to a
+     * stand-in's name), and a pool saved then holds a pulled club that no board lists.
      */
     if (team.gcTeams?.length) {
-      if (!team.placeholder) return team;
-      const { placeholder: _slot, ...rest } = team;
+      if (!team.placeholder && !team.nameOnly) return team;
+      const { placeholder: _slot, nameOnly: _guess, ...rest } = team;
       return rest;
     }
     return team.placeholder || !isPlaceholderName(team.name)

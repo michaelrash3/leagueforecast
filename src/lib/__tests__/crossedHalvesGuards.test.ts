@@ -172,9 +172,11 @@ describe("a later step undoing a join", () => {
 
 describe("a club somebody merged by hand", () => {
   /*
-   * Merging a pulled club into a stand-in keeps the stand-in's flags, so the club that survives
-   * carries GameChanger ids and `nameOnly` both. Read as a stand-in, its row was joined away to a
-   * namesake and the club — links and all — was deleted as emptied.
+   * Merging a pulled club into a stand-in kept the stand-in's flags, so the club that survived
+   * carried GameChanger ids and `nameOnly` both. Read as a stand-in, its row was joined away to a
+   * namesake and the club — links and all — was deleted as emptied. The merge takes the flag off
+   * now (`mergeScoutTeams`), and a stored pool has it taken off as it is read; the tidy is still
+   * held to keeping such a club, as one merged before and handed over in memory still is one.
    */
   const stix = club("tu9c21dMzowB", "Cincy Stix 9U Navy", "OH", [
     played("s-0920", "Hurricanes", DAY, 13, 2, "2026-09-20T17:30:00.000Z"),
@@ -200,11 +202,17 @@ describe("a club somebody merged by hand", () => {
       folded.games,
       folded.ageGroups
     );
-    const state = { ...folded, teams: merged.teams, games: merged.games };
-    const survivor = state.teams.find((team) => team.id === standIn.id)!;
-    // The shape a hand merge leaves: a club still flagged as a stand-in.
-    expect(survivor.nameOnly).toBe(true);
+    const survivor = merged.teams.find((team) => team.id === standIn.id)!;
+    expect(survivor.nameOnly).toBeUndefined();
     expect(survivor.gcTeams?.map((link) => link.teamId)).toEqual(["gcHURBLACK01"]);
+    // The shape a hand merge used to leave: a club still flagged as a stand-in.
+    const state = {
+      ...folded,
+      teams: merged.teams.map((team) =>
+        team.id === standIn.id ? { ...team, nameOnly: true as const } : team
+      ),
+      games: merged.games,
+    };
 
     const pool = tidyPool(state).state;
     const kept = pulled(pool, "gcHURBLACK01");

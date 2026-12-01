@@ -1600,6 +1600,45 @@ describe("renameScoutTeam", () => {
     expect(out.games[1]).toBe(games[1]);
   });
 
+  /*
+   * A pulled club renamed to the name a stand-in already holds is folded into the stand-in, which
+   * is the one that stays. It kept its `nameOnly` with the club's GameChanger id beside it, so the
+   * best club on the page left the board, still in the fit, until its id was next pulled.
+   */
+  it("leaves a pulled club renamed onto a stand-in's name a club, and on the board", () => {
+    const page: AgeGroup = { id: "p10", name: "10U 2027", ageLevel: 10, year: 2027, seasonIds: [] };
+    const linked = (id: string, name: string, gcId: string): ScoutTeam => ({
+      ...team(id, name),
+      gcTeams: [link(gcId, page.id, { season: "fall", seasonYear: 2026 })],
+    });
+    const roster: ScoutTeam[] = [
+      { ...team("S-HAWK", "Hawks"), nameOnly: true },
+      linked("S-HILL", "Hill Hawks Baseball", "gcHAWKS"),
+      linked("S-OTTR", "Otters", "gcOTTER"),
+      linked("S-WOLF", "Wolves", "gcWOLF"),
+    ];
+    const played = [
+      { ...game("S-OTTR", "S-HAWK", 2, 6, page.id), date: "2026-09-12" },
+      { ...game("S-HILL", "S-WOLF", 7, 1, page.id), date: "2026-09-13" },
+      { ...game("S-OTTR", "S-WOLF", 4, 3, page.id), date: "2026-09-14" },
+      { ...game("S-HILL", "S-OTTR", 5, 2, page.id), date: "2026-09-19" },
+    ];
+    const board = (clubs: ScoutTeam[], games: ScoutGame[]) =>
+      buildTeamRankings(page.id, clubs, games, undefined, [page], undefined).map(
+        (row) => `${row.teamName} ${row.record}`
+      );
+    expect(board(roster, played)).toEqual(["Hill Hawks Baseball 2-0", "Otters 1-2", "Wolves 0-2"]);
+
+    const out = renameScoutTeam("S-HILL", "Hawks", roster, played, [page]);
+
+    expect(out.mergedInto?.id).toBe("S-HAWK");
+    const club = out.teams.find((one) => one.id === "S-HAWK");
+    expect(club?.gcTeams?.map((one) => one.teamId)).toEqual(["gcHAWKS"]);
+    expect(club?.nameOnly).toBeUndefined();
+    // The stand-in's game against the Otters is the club's now, and it leads the page.
+    expect(board(out.teams, out.games)).toEqual(["Hawks 3-0", "Otters 1-2", "Wolves 0-2"]);
+  });
+
   it("drops a game between the two teams being merged rather than keeping a self-match", () => {
     const games = [game("T", "A", 4, 9, "ag1"), game("T", "B", 1, 0, "ag1")];
     const out = renameScoutTeam("T", "Aces", teams, games, []);

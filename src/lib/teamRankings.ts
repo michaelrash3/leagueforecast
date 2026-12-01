@@ -4332,9 +4332,22 @@ export const mergeScoutTeams = (
   const joined = joinNamedAs([survivor.namedAs, removed.namedAs, answers]);
   const answersChanged = !sameNamedAs(joined, survivor.namedAs);
   const namedAs = answersChanged ? joined : survivor.namedAs;
-  const changed = fillName || fillState || fillCity || fillMine || linksChanged || answersChanged;
+  /*
+   * A club with a GameChanger id of its own is a club somebody pulled, whichever of the two the
+   * id came with, so the marks of a team known only by a name come off the one that stays. They
+   * are a reading of a name, and are taken off wherever a link is put on (`withLink`); here a link
+   * arrived by a fold and they stayed. Renaming a pulled club to the name a stand-in already held
+   * folds the club into the stand-in: the stand-in stayed, with the club's id and schedule and its
+   * own `nameOnly`, and so left every board, still in the fit, until that id was next pulled.
+   */
+  const vouched = gcTeams.length > 0;
+  const unmarked = vouched && Boolean(survivor.nameOnly || survivor.placeholder);
+  const changed =
+    fillName || fillState || fillCity || fillMine || linksChanged || answersChanged || unmarked;
 
-  const { namedAs: _held, ...unnamed } = survivor;
+  const { namedAs: _held, ...named } = survivor;
+  const { nameOnly: _guess, placeholder: _slot, ...clubbed } = named;
+  const unnamed: ScoutTeam = vouched ? clubbed : named;
   const merged: ScoutTeam = changed
     ? {
         ...unnamed,
