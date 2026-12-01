@@ -28,6 +28,9 @@ vi.mock("../idb", () => ({
   idbAvailable: () => true,
   openPoolDb: async () => ({}) as unknown as IDBDatabase,
   idbGet: (key: string) => idb.transaction(1, () => structuredClone(idb.store.get(key) ?? null)),
+  // The read the pool's cache is filled by, which says when it failed; here it never does.
+  idbRead: (key: string) =>
+    idb.transaction(1, () => ({ ok: true, value: structuredClone(idb.store.get(key) ?? null) })),
   idbSet: (key: string, value: unknown) =>
     idb.transaction(5, () => {
       idb.store.set(key, structuredClone(value));

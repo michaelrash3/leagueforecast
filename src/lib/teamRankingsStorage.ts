@@ -37,7 +37,7 @@ import {
   type ArchivedSeason,
   type ArchiveEntry,
 } from "./archivedSeason";
-import { idbDelete, idbGet, idbKeys, idbSet, openPoolDb } from "./idb";
+import { idbDelete, idbGet, idbKeys, idbRead, idbSet, openPoolDb, type StoreRead } from "./idb";
 import { mayWrite } from "./cloud/cloudGuard";
 import { isPoolFilled } from "./poolFill";
 import {
@@ -369,6 +369,18 @@ let broadcast: PoolBroadcast = SILENT_BROADCAST;
 let activeIo: PoolStoreIo | null = null;
 let stopLocalListener: (() => void) | null = null;
 
+/** One key read from a store, a failure said as one whichever way the store has of failing. */
+const readFrom = async (io: PoolStoreIo, key: string): Promise<StoreRead> => {
+  try {
+    return io.read ? await io.read(key) : { ok: true, value: await io.get(key) };
+  } catch {
+    return { ok: false };
+  }
+};
+
+/** The store opened and would not answer for a key of the pool: there is a pool, and no reading it. */
+class PoolReadFailed extends Error {}
+
 /**
  * Another tab changed a key. On IndexedDB the cache is now wrong, so it is re-read before anyone
  * is told — a listener that reads during the notification must get the new value, not the old one.
@@ -382,7 +394,20 @@ export const notePoolChangedElsewhere = async (key: string): Promise<void> => {
    * load-on-demand means nothing if hearing about a write is enough to load it.
    */
   if (key && !isPoolKey(key)) return;
-  if (usingIdb && key) cache.set(key, await (activeIo ?? browserIo).get(key));
+  if (usingIdb && key) {
+    const read = await readFrom(activeIo ?? browserIo, key);
+    /*
+     * Taken only where it is news. A read that failed found nothing out, and its `null` used to go
+     * into the cache as the key's value: a roster of 500 clubs read as none, the pool as holding no
+     * teams (which is what tells the cloud copy this browser's data may be replaced unasked), and
+     * the next save, made from that empty roster, wrote it over the 500 in the store. And a key this
+     * tab has itself written since, the write queued or on its way, is newer here than what was
+     * read: laid over, the screen lost the edit while the store went on to take it, and the next
+     * save from that screen quietly undid it. The store ends with this tab's write either way, so
+     * the cache keeps it; the other tab's is heard again once it has landed.
+     */
+    if (read.ok && !pendingWrites.has(key) && !writing.has(key)) cache.set(key, read.value);
+  }
   announceChange();
 };
 
@@ -402,6 +427,8 @@ export const resetPoolSync = (): void => {
  */
 const pendingWrites = new Map<string, unknown>();
 let flushing = false;
+/** Keys taken off the queue whose write has not yet answered: this tab's value is on its way. */
+const writing = new Set<string>();
 
 /** Whether everything queued since the last check actually landed. */
 let landed = true;
@@ -423,6 +450,7 @@ const flushWrites = async (): Promise<void> => {
     while (pendingWrites.size > 0) {
       const batch = [...pendingWrites.entries()];
       pendingWrites.clear();
+      batch.forEach(([key]) => writing.add(key));
       for (const [key, value] of batch) {
         // A store that throws rather than answering is a write that did not land, like one that
         // says so: thrown out of here, it was lost from a queue nobody waits on, and the wait for
@@ -433,6 +461,7 @@ const flushWrites = async (): Promise<void> => {
         } catch {
           ok = false;
         }
+        writing.delete(key);
         if (ok) {
           refusedKeys.delete(key);
           // Said again now it is there. A tab told as it was accepted (`writeValue`) read it at
@@ -688,6 +717,11 @@ const forgetValue = (key: string, quiet = false): void => {
 export type PoolStoreIo = {
   keys: () => Promise<string[]>;
   get: (key: string) => Promise<unknown>;
+  /**
+   * `get`, with a read that failed told apart from a key that is not there. Where a store has
+   * none, its `get` is taken at its word, and one that throws is a read that failed.
+   */
+  read?: (key: string) => Promise<StoreRead>;
   set: (key: string, value: unknown) => Promise<boolean>;
   /** Takes a key out of the store altogether; without it a reset writes the key empty instead. */
   remove?: (key: string) => Promise<void>;
@@ -698,6 +732,7 @@ export type PoolStoreIo = {
 const browserIo: PoolStoreIo = {
   keys: idbKeys,
   get: idbGet,
+  read: idbRead,
   set: idbSet,
   remove: idbDelete,
   readLocal: (key) => parseJson(safeGet(key)),
@@ -746,12 +781,16 @@ export const fillPoolCache = async (io: PoolStoreIo): Promise<Map<string, unknow
    * the index has lost track of, so an interrupted write cannot hide a year that is in the store.
    */
   const wanted = [...POOL_KEYS, ...new Set([...existing, ...localShards].filter(isGamesShardKey))];
-  const values = await Promise.all(wanted.map((key) => io.get(key)));
+  const reads = await Promise.all(wanted.map((key) => readFrom(io, key)));
   const filled = new Map<string, unknown>();
   wanted.forEach((key, at) => {
+    const read = reads[at];
+    // Not an empty key. Filled as one, the app opened on a pool with no clubs and accepted edits,
+    // and the first save wrote that over whatever the store holds (`initTeamRankingsStore`).
+    if (!read?.ok) throw new PoolReadFailed(key);
     // A key that could not be carried is still readable where it is, so a failed move costs
     // nothing but a retry — rather than hiding data that is sitting in localStorage.
-    filled.set(key, values[at] ?? io.readLocal(key));
+    filled.set(key, read.value ?? io.readLocal(key));
   });
   return filled;
 };
@@ -781,8 +820,12 @@ export const initTeamRankingsStore = async (io?: PoolStoreIo): Promise<void> => 
     usingIdb = true;
     if (!io) safeSet(MIGRATED_KEY, "1");
     await splitLegacyGames(activeIo);
-  } catch {
-    // Anything unexpected leaves `usingIdb` false, which is the working localStorage path.
+  } catch (error) {
+    // Anything unexpected leaves `usingIdb` false, which is the working localStorage path. A store
+    // that opened and would not be read is not that: the pool is in it, and localStorage is the
+    // one the migration emptied. So it is a pool that cannot be reached, said as one, with writes
+    // refused, where it used to open as an empty pool whose first save replaced the real one.
+    if (error instanceof PoolReadFailed) poolUnavailable = true;
   }
   /*
    * Only the device's own store is shared with other tabs. A store handed in is a realm's own: the
@@ -888,6 +931,7 @@ export const resetTeamRankingsStore = (): void => {
   decodedYear = null;
   migratingGames = false;
   pendingWrites.clear();
+  writing.clear();
   usingIdb = false;
   poolUnavailable = false;
   landed = true;

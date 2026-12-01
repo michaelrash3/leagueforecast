@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fillPoolCache,
+  flushPoolWrites,
   initTeamRankingsStore,
+  isPoolUnavailable,
   loadScoutGames,
   loadScoutTeams,
   notePoolChangedElsewhere,
   onPoolChangedElsewhere,
+  poolHoldsNoTeams,
   resetTeamRankingsStore,
   saveScoutGames,
   saveScoutTeams,
@@ -182,6 +185,36 @@ describe("the pool once the store is in use", () => {
   });
 });
 
+/*
+ * The store opens and will not be read. That is a pool that cannot be reached, not an empty one:
+ * opened as empty, the app showed no clubs, took edits, and its first save replaced the real pool.
+ */
+describe("a store that opens and cannot be read", () => {
+  it("says the pool cannot be reached, and refuses to write over it", async () => {
+    const io = fakeIo({ read: async () => ({ ok: false }) });
+    const stored = { v: 2, r: [["S-LEXI", "Lexington Legends"]] };
+    io.store.set(TEAMS_KEY, stored);
+
+    await initTeamRankingsStore(io);
+
+    expect(isPoolUnavailable()).toBe(true);
+    expect(loadScoutTeams()).toEqual([]);
+    expect(saveScoutTeams([{ id: "S-NEW", name: "New Club" }])).toBe(false);
+    await flushPoolWrites();
+    expect(io.store.get(TEAMS_KEY)).toBe(stored);
+  });
+
+  it("opens as before on a store that reads, whichever way it answers", async () => {
+    const io = fakeIo({
+      read: async (key) => ({ ok: true, value: key === TEAMS_KEY ? teamsValue : null }),
+    });
+    const teamsValue = { v: 2, r: [["S-LEXI", "Lexington Legends"]] };
+    await initTeamRankingsStore(io);
+    expect(isPoolUnavailable()).toBe(false);
+    expect(loadScoutTeams().map((team) => team.name)).toEqual(["Lexington Legends"]);
+  });
+});
+
 describe("a browser without IndexedDB", () => {
   it("says so rather than pretending", () => {
     // Node has none, which stands in for the private-window case this must survive.
@@ -226,6 +259,75 @@ describe("two tabs on one pool", () => {
     // Told first and re-read second would hand the listener the pool from before the change, which
     // is the stale copy this whole mechanism exists to stop being written back.
     expect(seen.map((team) => team.name)).toEqual(["Someone else"]);
+  });
+
+  /*
+   * A read that fails finds nothing out. Its answer was `null`, the same as a key that is not
+   * there, and went into the cache as the roster: the pool read as holding no teams, which is what
+   * lets the cloud copy replace this browser's data unasked, and the next save, made from the
+   * empty roster, wrote it over the one in the store.
+   */
+  it.each([
+    ["one that says so", { read: async () => ({ ok: false as const }) }],
+    [
+      "one that throws",
+      {
+        get: async () => {
+          throw new Error("the connection is closing");
+        },
+      },
+    ],
+  ])("keeps the roster it holds when the re-read fails, %s", async (_, failing) => {
+    const io = fakeIo();
+    io.store.set(TEAMS_KEY, { v: 2, r: [["S-LEXI", "Lexington Legends"]] });
+    await initTeamRankingsStore(io);
+    expect(loadScoutTeams().map((team) => team.name)).toEqual(["Lexington Legends"]);
+
+    // The other tab adds a club, and this tab's read of it fails.
+    io.store.set(TEAMS_KEY, {
+      v: 2,
+      r: [
+        ["S-LEXI", "Lexington Legends"],
+        ["S-OTHER", "Someone else"],
+      ],
+    });
+    Object.assign(io, failing);
+    await notePoolChangedElsewhere(TEAMS_KEY);
+
+    expect(loadScoutTeams().map((team) => team.name)).toEqual(["Lexington Legends"]);
+    expect(poolHoldsNoTeams()).toBe(false);
+  });
+
+  /*
+   * The re-read is a wait, and this tab can save the same key inside it. The value read is then
+   * older than the one this tab holds and has queued: laid over it, the screen lost the edit
+   * while the store went on to take it, so the two disagreed until a reload, and a save made
+   * from that screen undid the edit.
+   */
+  it("keeps this tab's own write to a key over a re-read of it that began before", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    const io = fakeIo();
+    io.store.set(TEAMS_KEY, { v: 2, r: [["S-LEXI", "Lexington Legends"]] });
+    await initTeamRankingsStore(io);
+
+    // The other tab's roster is in the store, and this tab's read of it is on its way.
+    const theirs = { v: 2, r: [["S-OTHER", "Someone else"]] };
+    io.store.set(TEAMS_KEY, theirs);
+    io.get = () =>
+      new Promise((resolve) => {
+        release = resolve;
+      });
+    const heard = notePoolChangedElsewhere(TEAMS_KEY);
+    expect(saveScoutTeams([{ id: "S-LEXI", name: "Lexington Legends 9U" }])).toBe(true);
+    release(theirs);
+    await heard;
+
+    expect(loadScoutTeams().map((team) => team.name)).toEqual(["Lexington Legends 9U"]);
+    expect(await flushPoolWrites()).toBe(true);
+    // What the screen shows is what a reload would.
+    resetTeamRankingsStore();
+    await initTeamRankingsStore(fakeIo({ keys: io.keys, get: async (key) => io.store.get(key) }));
+    expect(loadScoutTeams().map((team) => team.name)).toEqual(["Lexington Legends 9U"]);
   });
 
   it("does not tell a listener about this tab's own writes", async () => {
