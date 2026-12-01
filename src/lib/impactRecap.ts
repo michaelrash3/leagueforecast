@@ -20,7 +20,13 @@
 
 import { displayName } from "./format";
 import { blankLog, isFinal, parseNumber } from "./util";
-import { normalizeDateInput, parseDateValue, seasonStartMonth, sundayEndingWeekKey } from "./date";
+import {
+  normalizeDateInput,
+  parseDateValue,
+  seasonStartMonth,
+  seasonYearNear,
+  sundayEndingWeekKey,
+} from "./date";
 import { weeklyRecap } from "./insights";
 import {
   bracketBegun,
@@ -73,6 +79,11 @@ export type RecapPool = {
   settings: Settings;
   goldCutoff: number;
   hasCutLine: boolean;
+  /**
+   * The calendar year the season's first month falls in (`seasonYearNear`). The dates carry no
+   * year and a week's Sunday depends on one, so "Per Week" grouping reads its weekdays here.
+   */
+  seasonYear: number;
 };
 
 /** A team id to the name a reader knows it by. */
@@ -98,17 +109,25 @@ export const nameFrom =
  * one. The page's own pool is this of the season it draws; a recap read once a change is in reads
  * it of the season as that change left it, which may hold teams and games the page has not drawn.
  */
-export const recapPoolOf = ({
-  teams,
-  matchups,
-  bracketLogs,
-  settings,
-}: Pick<SeasonState, "teams" | "matchups" | "bracketLogs" | "settings">): RecapPool => ({
+export const recapPoolOf = (
+  {
+    teams,
+    matchups,
+    bracketLogs,
+    settings,
+  }: Pick<SeasonState, "teams" | "matchups" | "bracketLogs" | "settings">,
+  /** The day it is read on, which places the season's year-less dates in a year. */
+  today: Date
+): RecapPool => ({
   teams,
   matchups,
   settings: regularSeasonSettings(settings, bracketBegun(bracketLogs)),
   goldCutoff: effectiveGoldCutoff(settings, teams.length),
   hasCutLine: settings.postseasonFormat === "cut",
+  seasonYear: seasonYearNear(
+    matchups.map((game) => game.date),
+    today
+  ),
 });
 
 /**
@@ -248,7 +267,7 @@ export const impactOfFinals = (
   pool: RecapPool,
   nameOf: NameOf
 ): LastImpact | null => {
-  const { matchups, settings, goldCutoff, hasCutLine } = pool;
+  const { matchups, settings, goldCutoff, hasCutLine, seasonYear } = pool;
   const asked = new Set(gameIds);
   // In the schedule's order, the order a window's finals have always been listed in.
   const made = matchups.filter((game) => asked.has(game.id) && isFinal(nextLogs[game.id]));
@@ -258,7 +277,7 @@ export const impactOfFinals = (
   // On the season's own calendar, so a week from December into January is one.
   const startMonth = seasonStartMonth(matchups.map((matchup) => matchup.date));
   const dayOf = (m: Matchup) => normalizeDateInput(m.date);
-  const weekOf = (m: Matchup) => sundayEndingWeekKey(m.date, startMonth);
+  const weekOf = (m: Matchup) => sundayEndingWeekKey(m.date, startMonth, seasonYear);
   const dateLabel = dayOf(game);
   const weekLabel = weekOf(game);
   const nextRemainingCount = matchups.reduce(

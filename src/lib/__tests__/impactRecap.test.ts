@@ -55,6 +55,8 @@ const pool = (over: Partial<RecapPool> = {}): RecapPool => ({
   settings: { ...DEFAULT_SETTINGS, goldCutoff: 2, recapGrouping: "date" },
   goldCutoff: 2,
   hasCutLine: true,
+  // The fixtures' dates are 2026's, and the week titles pinned below are that year's Sundays.
+  seasonYear: 2026,
   ...over,
 });
 
@@ -552,6 +554,32 @@ describe("the recap of several games made final at once", () => {
     ]);
   });
 
+  it("names each week by the Sunday of the year the season is played in", () => {
+    // The same league a year on: its Saturdays are 3 and 10 April 2027, which were Fridays in 2026,
+    // the year every week was once read in, and so were named for 5 and 12 April, both Mondays.
+    const nextYear = weekends.map((one, index) => ({
+      ...one,
+      date: ["4/3", "4/3", "4/4", "4/10", "4/11", "4/17"][index] ?? one.date,
+    }));
+    const impact = impactOfFinals(
+      made,
+      logs,
+      pool({
+        matchups: nextYear,
+        settings: { ...DEFAULT_SETTINGS, goldCutoff: 2, recapGrouping: "week" },
+        seasonYear: 2027,
+      }),
+      nameOf
+    );
+    expect(impact?.title).toBe("Latest Update — Weeks Ending 4/4 to 4/11");
+    expect(impact?.scores).toEqual([
+      "Aces 7, Bruins 4",
+      "Cubs 2, Ducks 9",
+      "Aces 1, Cubs 6",
+      "Bruins 3, Ducks 5",
+    ]);
+  });
+
   it("recaps the games alone by game, and counts them in the title", () => {
     const impact = recap("game");
     expect(impact?.title).toBe("Latest Update — 3 Games");
@@ -598,24 +626,32 @@ describe("the recap of several games made final at once", () => {
 describe("the pool a season's recap reads against", () => {
   const settings = { ...DEFAULT_SETTINGS, goldCutoff: 6, regularSeasonGamesPerTeam: 5 };
   const season = { teams, matchups, bracketLogs: {}, settings };
+  // The Sunday of the fixtures' last games.
+  const today = new Date(2026, 3, 12);
 
   it("is the season's teams and games, and the cut line its format gives its own teams", () => {
     // Six asked of four teams is all four, as the page reads a cut line.
-    expect(recapPoolOf(season)).toEqual({
+    expect(recapPoolOf(season, today)).toEqual({
       teams,
       matchups,
       settings,
       goldCutoff: 4,
       hasCutLine: true,
+      seasonYear: 2026,
     });
     // A league where every team goes on has no line to be inside of.
     expect(
-      recapPoolOf({ ...season, settings: { ...settings, postseasonFormat: "all" } })
+      recapPoolOf({ ...season, settings: { ...settings, postseasonFormat: "all" } }, today)
     ).toMatchObject({ goldCutoff: 4, hasCutLine: false });
   });
 
+  it("places the season's April in the year it is read in, or the next from that December", () => {
+    expect(recapPoolOf(season, new Date(2027, 3, 11)).seasonYear).toBe(2027);
+    expect(recapPoolOf(season, new Date(2026, 11, 1)).seasonYear).toBe(2027);
+  });
+
   it("reads the regular season as scheduled once the bracket has a kept score", () => {
-    const begun = recapPoolOf({ ...season, bracketLogs: { b1: scored("3", "2", true) } });
+    const begun = recapPoolOf({ ...season, bracketLogs: { b1: scored("3", "2", true) } }, today);
     expect(begun.settings).toEqual({ ...settings, regularSeasonGamesPerTeam: 0 });
   });
 });

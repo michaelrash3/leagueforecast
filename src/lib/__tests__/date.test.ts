@@ -4,6 +4,7 @@ import {
   parseDateValue,
   formatGameDate,
   publishedTimeLabel,
+  seasonYearNear,
   shiftIsoDay,
   sundayEndingWeekKey,
 } from "../date";
@@ -135,10 +136,44 @@ describe("a season's weeks and its month words", () => {
    * December into January was two weeks; and a month word alone, "may", was read as May 1.
    */
   it("puts a week across New Year in one, on the season's own calendar", () => {
-    expect(sundayEndingWeekKey("12/30", 11)).toBe("1/3");
-    expect(sundayEndingWeekKey("1/2", 11)).toBe("1/3");
-    // A season inside one calendar year is as it was.
-    expect(sundayEndingWeekKey("5/1")).toBe(sundayEndingWeekKey("5/1", 1));
+    expect(sundayEndingWeekKey("12/30", 11, 2026)).toBe("1/3");
+    expect(sundayEndingWeekKey("1/2", 11, 2026)).toBe("1/3");
+    // A season inside one calendar year: Friday 1 May 2026, and the Sunday after it.
+    expect(sundayEndingWeekKey("5/1", 1, 2026)).toBe("5/3");
+  });
+
+  /*
+   * A weekday belongs to a year. The week was read in 2026 whatever year the season was played,
+   * which nothing showed until a season was not 2026's: in 2027 every date is a day later in the
+   * week, so Monday 12 April sat in the "week ending 4/12" with the weekend before it, and in
+   * 2031 a Saturday and the Sunday after it were two weeks.
+   */
+  it("ends a week on the Sunday of the year the season is played in", () => {
+    // 2027: Saturday 10 April and Sunday 11 April are one week, Monday the 12th the next.
+    expect(sundayEndingWeekKey("4/10", 1, 2027)).toBe("4/11");
+    expect(sundayEndingWeekKey("4/11", 1, 2027)).toBe("4/11");
+    expect(sundayEndingWeekKey("4/12", 1, 2027)).toBe("4/18");
+    // 2031: Saturday 12 April and Sunday 13 April.
+    expect(sundayEndingWeekKey("4/12", 1, 2031)).toBe("4/13");
+    expect(sundayEndingWeekKey("4/13", 1, 2031)).toBe("4/13");
+    // A season from November 2027 into January 2028: Friday 31 December, Sunday 2 January.
+    expect(sundayEndingWeekKey("12/31", 11, 2027)).toBe("1/2");
+    expect(sundayEndingWeekKey("1/2", 11, 2027)).toBe("1/2");
+    // And 29 February in the one year of these that has it, a Tuesday.
+    expect(sundayEndingWeekKey("2/29", 1, 2028)).toBe("3/5");
+  });
+
+  it("places a season with no year in the year that puts it nearest the day it is read on", () => {
+    const spring = ["3/20", "4/10", "5/22"];
+    // Seen that autumn it was this year's; entered in December it is next year's.
+    expect(seasonYearNear(spring, new Date(2026, 9, 15))).toBe(2026);
+    expect(seasonYearNear(spring, new Date(2026, 11, 1))).toBe(2027);
+    expect(seasonYearNear(spring, new Date(2027, 3, 11))).toBe(2027);
+    // November to January, seen in that January: the season began the year before.
+    expect(seasonYearNear(["11/14", "12/5", "1/9"], new Date(2027, 0, 10))).toBe(2026);
+    // Nothing to place: the year it is.
+    expect(seasonYearNear([], new Date(2027, 5, 1))).toBe(2027);
+    expect(seasonYearNear(["", undefined, "TBD"], new Date(2027, 5, 1))).toBe(2027);
   });
 
   it("reads a month word with no day as no date", () => {

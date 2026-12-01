@@ -1261,8 +1261,8 @@ export default function App() {
    * needs, and neither is something it should go and look up for itself.
    */
   const recapPool = useMemo(
-    () => recapPoolOf({ teams, matchups, bracketLogs, settings }),
-    [teams, matchups, bracketLogs, settings]
+    () => recapPoolOf({ teams, matchups, bracketLogs, settings }, today),
+    [teams, matchups, bracketLogs, settings, today]
   );
   const nameOf = useMemo(() => nameFrom(teamBaseById), [teamBaseById]);
 
@@ -1364,9 +1364,9 @@ export default function App() {
     (gameIds: readonly string[]) => {
       const season = seasonStore.get().season;
       const names = nameFrom(new Map(season.teams.map((team) => [team.id, team])));
-      setLastImpact(impactOfFinals(gameIds, season.logs, recapPoolOf(season), names));
+      setLastImpact(impactOfFinals(gameIds, season.logs, recapPoolOf(season, today), names));
     },
-    [seasonStore]
+    [seasonStore, today]
   );
 
   /*
