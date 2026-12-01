@@ -2,10 +2,10 @@
  * Everything about one team, opened over the table: its record and rate stats, its home/away
  * splits, how it has been playing lately, and what the model expects from the rest of its season.
  */
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import { HelpTip } from "../HelpTip";
 import { ProjectionExplanation } from "../ProjectionExplanation";
-import { useFocusTrap } from "../../hooks/useFocusTrap";
+import { dialogKeyDown, useEscape, useFocusTrap } from "../../hooks/useFocusTrap";
 import { formatGameDate } from "../../lib/date";
 import { displayName, pickAndChanceText, recordText, seedRangeText } from "../../lib/format";
 import {
@@ -404,13 +404,7 @@ export function TeamDrawer({
   const titleId = useId();
   useFocusTrap(true, ref as React.RefObject<HTMLElement>);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscape(true, onClose);
 
   return (
     <div
@@ -429,7 +423,7 @@ export function TeamDrawer({
         tabIndex={-1}
         className="h-full w-full max-w-md overflow-y-auto rounded-lg bg-white p-6 shadow-2xl outline-hidden dark:bg-slate-900"
         onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.stopPropagation()}
+        onKeyDown={dialogKeyDown(onClose)}
       >
         <div className="flex items-start justify-between gap-4">
           <div>

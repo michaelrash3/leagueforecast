@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef } from "react";
-import { useEscape, useFocusTrap } from "../hooks/useFocusTrap";
+import { dialogKeyDown, useEscape, useFocusTrap } from "../hooks/useFocusTrap";
 import { displayName, recordText } from "../lib/format";
 import type { GameLog, Matchup, PitchMode, TeamWithProjection } from "../lib/types";
 import { isFinal, parseNumber } from "../lib/util";
@@ -238,7 +238,7 @@ export function CompareDrawer({
         tabIndex={-1}
         className="h-full w-full max-w-md overflow-y-auto rounded-lg bg-white p-5 shadow-2xl outline-hidden sm:max-w-2xl sm:p-6 md:max-w-3xl dark:bg-slate-900"
         onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.stopPropagation()}
+        onKeyDown={dialogKeyDown(onClose)}
       >
         <div className="flex items-start justify-between gap-4">
           <div>

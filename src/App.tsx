@@ -1731,7 +1731,7 @@ export default function App() {
     () => [
       // The shortcut sheet and the theme are the app's, not one half's.
       {
-        combo: "shift+/",
+        combo: "?",
         description: "Show shortcuts",
         group: "General",
         handler: () => setShowShortcuts(true),
