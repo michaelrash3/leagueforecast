@@ -95,6 +95,26 @@ export const idbGet = async (key: string): Promise<unknown> => {
   return value ?? null;
 };
 
+/** What a read found, or that it found nothing out: the store would not open, or would not answer. */
+export type StoreRead = { ok: true; value: unknown } | { ok: false };
+
+/**
+ * One value, with a read that failed told apart from a key that is not there. `idbGet` answers
+ * `null` for both, which is right for a caller with nothing to lose by an empty answer and wrong
+ * for one that will write over what it could not read (`teamRankingsStorage.ts`).
+ */
+export const idbRead = async (key: string): Promise<StoreRead> => {
+  const db = await openPoolDb();
+  if (!db) return { ok: false };
+  try {
+    const tx = db.transaction(STORE, "readonly");
+    const value = await request(tx.objectStore(STORE).get(key) as IDBRequest<unknown>);
+    return { ok: true, value: value ?? null };
+  } catch {
+    return { ok: false };
+  }
+};
+
 /** Writes one value. `false` means it did not land — a full disk, or no store to write to. */
 export const idbSet = async (key: string, value: unknown): Promise<boolean> => {
   const db = await openPoolDb();

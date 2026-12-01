@@ -105,6 +105,16 @@ again each time (`poolSync.ts`): told only as it was accepted, a tab read the la
 keys of a save before they had reached the store, kept their old values, and with
 its next save wrote those back over the other tab's work.
 
+A read is taken only where it found something out and is news. A read that fails
+is not a key that is empty: at startup it leaves the pool as one that cannot be
+reached, said so and with writes refused, where it used to open as a pool with no
+clubs whose first save replaced the real one; heard from another tab, it leaves
+this tab holding what it held. And a key this tab has itself written since the
+read began, the write queued or on its way, is kept over what was read: the store
+ends with this tab's write either way, so laying the older value over the screen
+lost the edit there, and the next save from that screen undid it
+(`notePoolChangedElsewhere`).
+
 A member's device is the exception. It opens on the cloud's board and on League
 Standings kept live, neither of which reads the pool, and a phone that held a pool
 before the board was published read all of it, tens of megabytes, at every open
