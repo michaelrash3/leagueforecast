@@ -306,7 +306,16 @@ export const startLeagueSync = ({
       bases.write(watch.docId, { season: watch.base, rev: watch.baseRev, landed: watch.landed });
   };
 
+  /**
+   * A timer only for the season that is open. `end` clears a watch's timers and then sends what it
+   * owes, and that last write answers after the watch has been left: one that failed asked here
+   * for its retry, which nothing was left to clear. Two seconds to a minute later it sent the
+   * season as it stood when it was left, laid over whatever had been entered since — a score
+   * corrected after coming back went to its old value on every device. What a left season still
+   * owes is in storage, and goes when it is next opened.
+   */
   const schedule = (watch: Watch, delay = idleMs) => {
+    if (stopped || watch !== current) return;
     if (watch.timer) clearTimeout(watch.timer);
     watch.timer = setTimeout(() => {
       watch.timer = null;
