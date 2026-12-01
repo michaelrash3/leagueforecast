@@ -288,6 +288,52 @@ describe("a backup that carries the archives", () => {
     expect((await loadArchivedSeason(loadArchiveIndex()[0]!.id))?.rows).toHaveLength(3);
   });
 
+  /*
+   * The rows held used to be dropped before the file's were written. A store that then refused one
+   * of the file's left neither set: the old gone, the new backed out, on a restore with no Undo.
+   */
+  it("keeps the archives held when the store refuses one of the file's", async () => {
+    const incoming = [season("11U 2027", 2027, 2), season("12U 2027", 2027, 2)];
+    const refused = `${ROWS_PREFIX}${incoming[1]!.id}`;
+    const store = new Map<string, unknown>();
+    const io = fakeIo({
+      keys: async () => [...store.keys()],
+      get: async (key) => store.get(key) ?? null,
+      set: async (key, value) => {
+        if (key === refused && value !== null) return false;
+        store.set(key, value);
+        return true;
+      },
+    });
+    await initTeamRankingsStore(io);
+    const held = await saveArchivedSeasons([season("9U 2026", 2026), season("10U 2026", 2026)]);
+    expect(held).toHaveLength(2);
+
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(await replaceArchivedSeasons(incoming)).toBe(false);
+
+    expect(loadArchiveIndex().map((entry) => entry.name)).toEqual(["9U 2026", "10U 2026"]);
+    expect((await loadAllArchivedSeasons()).map((one) => one.rows.length)).toEqual([3, 3]);
+    // And nothing of the file's is left behind under a key the index does not name.
+    const rowKeys = [...store.entries()]
+      .filter(([key, value]) => key.startsWith(ROWS_PREFIX) && value != null)
+      .map(([key]) => key);
+    expect(rowKeys.sort()).toEqual(held!.map((one) => `${ROWS_PREFIX}${one.id}`).sort());
+  });
+
+  it("restores a season over itself as one season, its rows the file's", async () => {
+    const io = fakeIo();
+    await initTeamRankingsStore(io);
+    await saveArchivedSeasons([season("9U 2026", 2026)]);
+    await replaceArchivedSeasons([season("9U 2026", 2026, 5)]);
+    expect(loadArchiveIndex()).toHaveLength(1);
+    expect((await loadAllArchivedSeasons()).map((one) => one.rows.length)).toEqual([5]);
+    const rowKeys = [...io.store.entries()]
+      .filter(([key, value]) => key.startsWith(ROWS_PREFIX) && value != null)
+      .map(([key]) => key);
+    expect(rowKeys).toHaveLength(1);
+  });
+
   it("takes the old rows with it, rather than leaving them unnamed", async () => {
     const io = fakeIo();
     await initTeamRankingsStore(io);

@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { useEscape, useFocusTrap } from "../hooks/useFocusTrap";
+import { dialogKeyDown, useEscape, useFocusTrap } from "../hooks/useFocusTrap";
 import { useOwnerOnly } from "../hooks/useOwnerOnly";
 import {
   addCloudMember,
@@ -507,12 +507,7 @@ export function CloudPanel({
         tabIndex={-1}
         className="w-full max-w-md overflow-hidden rounded-lg bg-white shadow-2xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
         onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => {
-          // Kept from the app's shortcuts behind the panel, which is also where `useEscape` listens;
-          // so Escape is answered here.
-          if (event.key === "Escape") onClose();
-          event.stopPropagation();
-        }}
+        onKeyDown={dialogKeyDown(onClose)}
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-700">
           <h2 id={titleId} className="text-lg font-black text-slate-950 dark:text-slate-100">

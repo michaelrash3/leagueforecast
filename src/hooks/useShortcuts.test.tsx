@@ -34,6 +34,33 @@ describe("useShortcuts", () => {
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
+  /*
+   * "?" as a keyboard sends it. On a US layout it is Shift and "/", which arrives as the key "?"
+   * with Shift held; on others it needs no Shift at all. The sheet was bound to "shift+/" and the
+   * test above pressed "/" with Shift, a key no keyboard produces, so it passed while "?" did
+   * nothing in a browser.
+   */
+  it("matches a symbol by its character, with Shift held or not", () => {
+    const handler = vi.fn();
+    renderHook(() => useShortcuts(one("?", handler)));
+
+    press("?", { shiftKey: true });
+    press("?");
+    expect(handler).toHaveBeenCalledTimes(2);
+
+    press("/");
+    press("?", { ctrlKey: true, shiftKey: true });
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  it("still asks a letter to agree about Shift", () => {
+    const handler = vi.fn();
+    renderHook(() => useShortcuts(one("d", handler)));
+
+    press("D", { shiftKey: true });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it("leaves a key typed into a field alone", () => {
     const handler = vi.fn();
     renderHook(() => useShortcuts(one("d", handler)));

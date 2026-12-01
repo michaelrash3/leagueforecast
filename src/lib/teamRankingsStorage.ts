@@ -1784,16 +1784,37 @@ export const loadAllArchivedSeasons = async (): Promise<ArchivedSeason[]> => {
  * restoring the same file twice would otherwise leave two copies of every season, suffixed apart by
  * `withUniqueIds` and indistinguishable to read.
  *
- * The old rows go first and the index is written once at the end by `saveArchivedSeasons`, so an
- * interruption leaves archives that list and will not load rather than rows nothing names.
+ * The file's rows are written first, then the index is swapped to name them, and only then do the
+ * rows held before go. They used to go first, before it was known that the file's could be
+ * written: a store that then refused one (a full disk, or a season too big for a browser with no
+ * IndexedDB) left neither, and this restore has no Undo and no "replaced data" to fall back on,
+ * where an archived table is the only copy of its season. Written in this order, a refusal takes
+ * back what it had written and leaves the archives held exactly as they were.
+ *
+ * So that writing the file's rows replaces none of those held, each goes under an id none of them
+ * has (`withUniqueIds`): a season restored over itself is stored under its id with a suffix, and
+ * under its own id again the time after. An interruption between the swap and the drops leaves
+ * rows nothing names, which costs space and loses nothing.
  */
 export const replaceArchivedSeasons = async (seasons: ArchivedSeason[]): Promise<boolean> => {
   const going = loadArchiveIndex();
-  // Together: they are separate keys, and the ordering that matters is only that every drop lands
-  // before the index is rewritten below — which awaiting them all still guarantees.
+  const coming = withUniqueIds(
+    seasons,
+    going.map((entry) => entry.id)
+  );
+  const backOut = async (written: readonly string[]): Promise<false> => {
+    for (const id of written) await dropBlob(archiveRowsKey(id));
+    return false;
+  };
+  const written: string[] = [];
+  for (const season of coming) {
+    if (!(await putBlob(archiveRowsKey(season.id), season))) return backOut(written);
+    written.push(season.id);
+  }
+  if (!writeValue(GC_ARCHIVE_KEY, coming.map(archiveEntryOf))) return backOut(written);
+  // Together: they are separate keys, and nothing names them any more.
   await Promise.all(going.map((entry) => dropBlob(archiveRowsKey(entry.id))));
-  if (!writeValue(GC_ARCHIVE_KEY, [])) return false;
-  return (await saveArchivedSeasons(seasons)) !== null;
+  return true;
 };
 
 /**

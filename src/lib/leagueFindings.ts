@@ -1,4 +1,4 @@
-import { normalizeDateInput, seasonStartMonth } from "./date";
+import { normalizeDateInput, seasonStartMonth, seasonYearNear } from "./date";
 import { displayName } from "./format";
 import type { ScoutLinkRow } from "./teamRankings";
 import type { GameLog, Matchup, Settings, TeamBase } from "./types";
@@ -129,20 +129,8 @@ export const seasonDaysFromToday = (
   /** Days from today to a month and day of the season whose year turns in `year`. */
   const daysIn = (year: number, { month, day }: { month: number; day: number }) =>
     Math.round((Date.UTC(month < startMonth ? year + 1 : year, month - 1, day) - start) / DAY_MS);
-  const placed = seasonDates.flatMap((date) => monthDayOf(date) ?? []);
-  let seasonYear = today.getFullYear();
-  let nearest = Number.POSITIVE_INFINITY;
-  for (const year of [today.getFullYear() - 1, today.getFullYear(), today.getFullYear() + 1]) {
-    const days = placed.map((monthDay) => daysIn(year, monthDay));
-    if (!days.length) break;
-    const first = Math.min(...days);
-    const last = Math.max(...days);
-    const distance = first > 0 ? first : last < 0 ? -last : 0;
-    if (distance < nearest) {
-      nearest = distance;
-      seasonYear = year;
-    }
-  }
+  // The year that places it nearest today: the recap's weeks read the same one (`seasonYearNear`).
+  const seasonYear = seasonYearNear(seasonDates, today);
   return (date) => {
     const monthDay = monthDayOf(date);
     return monthDay ? daysIn(seasonYear, monthDay) : null;

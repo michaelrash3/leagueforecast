@@ -596,6 +596,39 @@ describe("another season opened", () => {
     const fallDoc = docToSeason(cloud.read(seasonDocId("fall")), seasonDocId("fall"));
     expect(fallDoc.ok && fallDoc.season.teams.map((team) => team.id)).toEqual(["X", "Y"]);
   });
+
+  it("leaves a season's failed last write to its next opening, with no retry of its own", async () => {
+    const { cloud, seasons, setLogs, sync, cloudSeason, stored } = setup();
+    await settled();
+    // A score typed, the one write after it fails, and the person opens another season.
+    setLogs({ g1: score("4", "2") });
+    cloud.failNext("unavailable");
+    seasons.open("fall", { ...PARTS, matchups: [game("f1", "A", "B")] });
+    await settled();
+    expect(cloudSeason().logs).toEqual({});
+    // Back half a second later, as storage holds it: the new watch sends the 4-2 it owes.
+    await vi.advanceTimersByTimeAsync(500);
+    const spring = stored.get("spring");
+    if (!spring) throw new Error("spring was not stored when it was left");
+    seasons.open("spring", spring);
+    await settled();
+    sync.settle();
+    await settled();
+    expect(cloudSeason().logs).toEqual({ g1: score("4", "2") });
+    // The score was wrong, and is corrected.
+    setLogs({ g1: score("5", "2") });
+    sync.settle();
+    await settled();
+    expect(cloudSeason().logs).toEqual({ g1: score("5", "2") });
+    const writes = cloud.counts.writes;
+    // Two seconds after the failed write its retry would have fired, on the watch that was ended,
+    // and sent the season as it stood when it was left: 4-2 over the correction, on every device.
+    await vi.advanceTimersByTimeAsync(120_000);
+    await settled();
+    expect(cloudSeason().logs).toEqual({ g1: score("5", "2") });
+    expect(seasons.get().season.logs).toEqual({ g1: score("5", "2") });
+    expect(cloud.counts.writes).toBe(writes);
+  });
 });
 
 describe("an undo while live", () => {

@@ -18,6 +18,15 @@ corrected. **Renaming onto a name that already exists merges the two** — which
 how a game logged against "TBD", or a club typed two ways, reaches the team it
 belongs to.
 
+The team that already held the name is the one that stays. Where that is a stand-in
+and the one renamed is a pulled club, the club's GameChanger id and schedule go to
+it, and with them it stops being a stand-in: the marks of a team known only by a
+name come off whichever of the two stays once it has an id of its own
+(`mergeScoutTeams`). They used to stay, so a pulled club renamed to the name some
+other schedule already called it left every board, still in the fit, until its id
+was next pulled. A pool saved in that state is put right as it is read
+(`markPlaceholders`): a club with an id is a club.
+
 **What a club's panel says first.** Since 1 November 2026 the sheet leads with the club as
 the board on screen places it: its place on the page's board and among its state's clubs there,
 and its rating ("#17 of 190 nationally · #7 of 47 in KY · rating +2.5", read as the My Team

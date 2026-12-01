@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 
 export function useFocusTrap(open: boolean, ref: RefObject<HTMLElement>) {
   useEffect(() => {
@@ -42,6 +42,10 @@ export function useFocusTrap(open: boolean, ref: RefObject<HTMLElement>) {
   }, [open, ref]);
 }
 
+/**
+ * Escape while focus is outside the dialog: on the page behind it, or nowhere. With focus inside,
+ * the key never gets this far (`dialogKeyDown`), and the dialog answers it itself.
+ */
 export function useEscape(open: boolean, onClose: () => void) {
   useEffect(() => {
     if (!open) return;
@@ -52,3 +56,19 @@ export function useEscape(open: boolean, onClose: () => void) {
     return () => window.removeEventListener("keydown", handler);
   }, [open, onClose]);
 }
+
+/**
+ * A dialog's own `onKeyDown`: keys pressed inside it are kept from the app's shortcuts behind it,
+ * so "d" typed over a team's panel does not change the theme, and Escape closes it.
+ *
+ * Keeping the keys in is what broke Escape. React hears a key at the app's root and stopping it
+ * there stops it short of `window`, which is where `useEscape` and the shortcuts both listen; and
+ * the focus trap holds focus inside the dialog, so that was every key. The team panel, the
+ * comparison and the shortcut sheet each stayed open through Escape, in a browser, while tests
+ * that sent the key straight to `window` passed. So the dialog answers Escape here, before it
+ * stops the key.
+ */
+export const dialogKeyDown = (onClose: () => void) => (event: ReactKeyboardEvent) => {
+  if (event.key === "Escape") onClose();
+  event.stopPropagation();
+};

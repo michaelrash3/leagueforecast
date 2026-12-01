@@ -820,6 +820,26 @@ describe("markPlaceholders", () => {
     expect(cobras?.placeholder).toBeUndefined();
     expect(slot?.placeholder).toBe(true);
   });
+
+  it("takes the stand-in mark off one too, where a fold once left it", () => {
+    // A pulled club renamed to a stand-in's name was folded into the stand-in, which kept
+    // `nameOnly` beside the club's id: a pool saved then holds a pulled club no board lists.
+    const stored = [
+      {
+        id: "S-HAWK",
+        name: "Hawks",
+        nameOnly: true,
+        gcTeams: [{ teamId: "gcHAWKS000001", name: "Hill Hawks 10U", ageGroupId: "ag10" }],
+      },
+      { id: "S-OTHR", name: "Otters", nameOnly: true },
+    ];
+
+    const [hawks, standIn] = decodePoolTeams(stored);
+
+    expect(hawks?.nameOnly).toBeUndefined();
+    expect(hawks?.gcTeams).toHaveLength(1);
+    expect(standIn?.nameOnly).toBe(true);
+  });
 });
 
 /*

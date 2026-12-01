@@ -127,15 +127,56 @@ export const formatGameDate = (date: string) => normalizeDateInput(date) || "No 
 export const formatGameDateLong = (date: string) => normalizeDateInput(date) || "Needs Date";
 
 /**
- * The Sunday ending a game's week, "M/D". `startMonth` is the month the season's year turns in
- * (`seasonStartMonth`): a month before it is the next calendar year's, as `parseDateValue` reads
- * it. Worked out in one year whatever the season, a week from December into January was two.
+ * The calendar year a season's first month falls in, for dates that carry none: whichever year
+ * puts the season nearest today, today inside it or the nearer of its ends, with the season read in
+ * its own order from the month its year turns in (`seasonStartMonth`). So a spring season seen in
+ * October is this year's, next spring's schedule entered in December is next year's, and a season
+ * from November to January seen in that January began last year. With no date to place, this
+ * year.
  */
-export const sundayEndingWeekKey = (date: string, startMonth = 1) => {
+export const seasonYearNear = (seasonDates: Iterable<string | undefined>, today: Date): number => {
+  const dates = [...seasonDates];
+  const startMonth = seasonStartMonth(dates);
+  const start = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const placed = dates.flatMap((date) => {
+    const [month, day] = normalizeDateInput(date ?? "")
+      .split("/")
+      .map(Number);
+    return month && day ? [{ month, day }] : [];
+  });
+  let seasonYear = today.getFullYear();
+  if (!placed.length) return seasonYear;
+  let nearest = Number.POSITIVE_INFINITY;
+  for (const year of [today.getFullYear() - 1, today.getFullYear(), today.getFullYear() + 1]) {
+    const days = placed.map(
+      ({ month, day }) => Date.UTC(month < startMonth ? year + 1 : year, month - 1, day) - start
+    );
+    const first = Math.min(...days);
+    const last = Math.max(...days);
+    const distance = first > 0 ? first : last < 0 ? -last : 0;
+    if (distance < nearest) {
+      nearest = distance;
+      seasonYear = year;
+    }
+  }
+  return seasonYear;
+};
+
+/**
+ * The Sunday ending a game's week, "M/D". `startMonth` is the month the season's year turns in
+ * (`seasonStartMonth`) and `seasonYear` the calendar year that month falls in (`seasonYearNear`): a
+ * month before `startMonth` is the year after's, so a week from December into January is one week.
+ *
+ * The year is asked for because a weekday belongs to one. It was once read in 2026 whatever the
+ * season, which was right for as long as seasons were 2026's: in 2027 the same dates fall a day
+ * later in the week, so a week "ending Sunday" ran Tuesday to Monday and was named for a Monday,
+ * and by 2031 a Saturday and the Sunday after it were two different weeks.
+ */
+export const sundayEndingWeekKey = (date: string, startMonth: number, seasonYear: number) => {
   const normalized = normalizeDateInput(date);
   if (!normalized) return "";
   const month = Number(normalized.split("/")[0]);
-  const year = month < startMonth ? DEFAULT_SEASON_YEAR + 1 : DEFAULT_SEASON_YEAR;
+  const year = month < startMonth ? seasonYear + 1 : seasonYear;
   const parsed = new Date(`${normalized}/${year}`);
   if (!Number.isFinite(parsed.getTime())) return "";
   const day = parsed.getDay();
