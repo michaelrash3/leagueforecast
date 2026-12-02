@@ -3,6 +3,7 @@ import { builderTeamNames } from "../../lib/roundRobin";
 import { displayName } from "../../lib/format";
 import type { TeamBase } from "../../lib/types";
 import { EditLock } from "./EditLock";
+import { TEAM_NAME_MAX } from "../../lib/validate";
 
 /**
  * A season's team list before its schedule: teams typed in and saved, more added on a later visit,
@@ -105,6 +106,7 @@ export function TeamListPanel({
                       // Keyed on the name, so a rename taken elsewhere redraws the box.
                       key={team.name}
                       defaultValue={displayName(team.name)}
+                      maxLength={TEAM_NAME_MAX}
                       aria-label={`Name of ${displayName(team.name)}`}
                       onBlur={(event) => {
                         const next = event.target.value.trim();

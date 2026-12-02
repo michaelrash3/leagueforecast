@@ -35,7 +35,13 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 const cleanId = (value: string) => value.trim();
-const cleanName = (value: string) => value.trim().slice(0, 120);
+/**
+ * The longest a League team's name is kept. A stored one is cut to it as it is read, and the field
+ * a name is corrected in takes no more: it took any length, and a name of 300 characters with no
+ * space in it pushed every other column of Standings off the page until the next load cut it.
+ */
+export const TEAM_NAME_MAX = 120;
+const cleanName = (value: string) => value.trim().slice(0, TEAM_NAME_MAX);
 const clampStatText = (value: unknown, maxValue: number) => {
   if (value === undefined || value === null) return "";
   const raw = String(value).trim();
