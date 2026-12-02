@@ -184,6 +184,17 @@ export const readSharedFromHash = (hash: string): SharedSnapshot | null => {
   return decodeSnapshot(payload);
 };
 
+/**
+ * Whether an address carries a shared season that cannot be read: there, and not a season. A link
+ * is a few thousand characters, and messaging apps cut long ones short; what is left decodes to
+ * nothing, and the app used to open on its empty start screen without a word about why.
+ */
+export const sharedLinkUnreadable = (hash: string): boolean => {
+  if (!hash) return false;
+  const payload = new URLSearchParams(hash.replace(/^#/, "")).get("s");
+  return Boolean(payload) && decodeSnapshot(payload ?? "") === null;
+};
+
 export const readShareUiStateFromHash = (hash: string): ShareUiState => {
   if (!hash) return {};
   const params = new URLSearchParams(hash.replace(/^#/, ""));
