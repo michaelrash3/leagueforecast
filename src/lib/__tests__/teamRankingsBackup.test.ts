@@ -102,6 +102,27 @@ describe("teamRankingsCsvSections", () => {
     expect(parseTeamRankingsCsv(teamRankingsCsvSections(backup))).toEqual(backup);
   });
 
+  /*
+   * A state the owner cleared stays clear because the club says so (`stateCleared`); the tidy
+   * fills in any other club's from its games. The CSV had no column for it, so a pool read back
+   * from one had every cleared state filled in again at the next tidy.
+   */
+  it("round-trips a state the owner cleared", () => {
+    const cleared = {
+      ...backup,
+      teams: backup.teams.map((team, at) => {
+        if (at !== 0) return team;
+        const { state: _state, ...rest } = team;
+        return { ...rest, stateCleared: true as const };
+      }),
+    };
+    const back = parseTeamRankingsCsv(teamRankingsCsvSections(cleared));
+    expect(back?.teams[0]?.stateCleared).toBe(true);
+    expect(back?.teams[0]?.state).toBeUndefined();
+    expect(back?.teams[1]?.stateCleared).toBeUndefined();
+    expect(back).toEqual(cleared);
+  });
+
   it("round-trips a game's start, the rows folded into it and the other club's score", () => {
     const folded: TeamRankingsBackup = {
       ...backup,
@@ -326,7 +347,7 @@ describe("teamRankingsCsvSections", () => {
       ?.trim();
     const lines = teamsSection?.split("\n") ?? [];
     expect(lines[0]).toBe(
-      "Team ID,Team Name,State,City,Is My Team,Placeholder,Name Only,GameChanger Teams"
+      "Team ID,Team Name,State,City,Is My Team,Placeholder,Name Only,State Cleared,GameChanger Teams"
     );
     // One row per team, even though the first carries two links with quotes and commas inside.
     expect(lines).toHaveLength(3);

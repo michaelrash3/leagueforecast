@@ -171,6 +171,10 @@ const TEAM_HEADERS = [
   "Is My Team",
   "Placeholder",
   "Name Only",
+  // The owner cleared the club's state, and the tidy leaves it so (`ScoutTeam.stateCleared`).
+  // Without the column a CSV read back had lost every such mark, and the next tidy filled each
+  // of those states in again from the club's games.
+  "State Cleared",
   "GameChanger Teams",
 ];
 
@@ -476,6 +480,7 @@ const csvBackupSections = (backup: TeamRankingsBackup): CsvBackupSection[] => {
       yesNo(team.isMine),
       yesNo(team.placeholder),
       yesNo(team.nameOnly),
+      yesNo(team.stateCleared),
       linksCell(team),
     ]
       .map(csvEscape)
@@ -867,6 +872,7 @@ export const parseTeamRankingsCsv = (raw: string): TeamRankingsBackup | null => 
         ...(isYes(cell("Is My Team")) ? { isMine: true as const } : {}),
         ...(isYes(cell("Placeholder")) ? { placeholder: true as const } : {}),
         ...(isYes(cell("Name Only")) ? { nameOnly: true as const } : {}),
+        ...(isYes(cell("State Cleared")) ? { stateCleared: true as const } : {}),
         ...(state ? { state } : {}),
         ...(city ? { city } : {}),
         ...(gcTeams.length ? { gcTeams } : {}),
