@@ -735,6 +735,50 @@ export const parseTeamRankingsJson = (raw: string): TeamRankingsBackup | null =>
   return readTeamRankingsFile(parsed);
 };
 
+const NEWER_FILE =
+  "This Team Rankings backup was made by a newer version of the app than this one. Reload the page to update, then restore it again.";
+const DAMAGED_FILE =
+  "This Team Rankings backup is damaged: it says it holds clubs and games, and they are missing from the file. Nothing was restored.";
+
+/** A count the file's head gives of itself, or 0 where it gives none. */
+const saidCount = (parsed: Record<string, unknown>, key: "teams" | "games"): number => {
+  const counts = isRecord(parsed.counts) ? parsed.counts[key] : undefined;
+  return typeof counts === "number" && Number.isFinite(counts) ? counts : 0;
+};
+
+/**
+ * Why a Team Rankings file must not be restored, in words for whoever handed it over; null where
+ * it is not such a file, or nothing is wrong with it.
+ *
+ * A restore replaces the pool outright, so a file read wrongly is a pool lost. Two files were read
+ * wrongly without a word. One written by a newer build, whose layout this build was not made to
+ * read: its version was written into the file and never looked at. And one whose rows are gone:
+ * its head says how many clubs and games it holds, and a file saying thousands and holding none
+ * was read as an empty pool, which a restore then put in the real one's place. The cloud copy
+ * already refuses a newer build's data.
+ */
+export const teamRankingsFileProblem = (parsed: unknown): string | null => {
+  if (!isRecord(parsed) || parsed.format !== "league-forecast-team-rankings") return null;
+  const newer =
+    (typeof parsed.version === "number" && parsed.version > BACKUP_JSON_VERSION) ||
+    (typeof parsed.compact === "number" && parsed.compact > COMPACT_VERSION);
+  if (newer) return NEWER_FILE;
+  const teamsGone =
+    saidCount(parsed, "teams") > 0 && decodeScoutTeams(parsed.teams, coerceScoutTeams).length === 0;
+  const gamesGone =
+    saidCount(parsed, "games") > 0 && decodeScoutGames(parsed.games, coerceScoutGames).length === 0;
+  return teamsGone || gamesGone ? DAMAGED_FILE : null;
+};
+
+/** `teamRankingsFileProblem` of a file's text; null too where the text is not JSON at all. */
+export const teamRankingsJsonProblem = (raw: string): string | null => {
+  try {
+    return teamRankingsFileProblem(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+};
+
 /**
  * A JSON backup's value, once parsed, read as `parseTeamRankingsJson` reads it: what the server
  * reads a staged file as (`backupRestore.ts`), which arrives parsed.
@@ -742,12 +786,25 @@ export const parseTeamRankingsJson = (raw: string): TeamRankingsBackup | null =>
 export const readTeamRankingsFile = (parsed: unknown): TeamRankingsBackup | null => {
   if (!isRecord(parsed)) return null;
   if (parsed.format !== "league-forecast-team-rankings") return null;
+  // Not read at all where it cannot be read rightly (`teamRankingsFileProblem`): a newer build's.
+  const newer =
+    (typeof parsed.version === "number" && parsed.version > BACKUP_JSON_VERSION) ||
+    (typeof parsed.compact === "number" && parsed.compact > COMPACT_VERSION);
+  if (newer) return null;
 
   const ageGroups = coerceAgeGroups(parsed.ageGroups);
   // Through the same decoders storage reads with, so a file written by an older compact version
   // and a file written as plain objects both come back — the codec already knows both shapes.
   const teams = decodeScoutTeams(parsed.teams, coerceScoutTeams);
   const games = decodeScoutGames(parsed.games, coerceScoutGames);
+  // Nor one whose head counts rows the file no longer holds: read as it stands, it is an empty
+  // pool, and a restore would put that in the real one's place.
+  if (
+    (saidCount(parsed, "teams") > 0 && teams.length === 0) ||
+    (saidCount(parsed, "games") > 0 && games.length === 0)
+  ) {
+    return null;
+  }
   // Absent in every file written before archives existed, which is why it is optional rather than
   // defaulted to an empty list: "this file has no archives" and "this file predates them" are the
   // same bytes, and neither is a reason to clear the ones this browser has.

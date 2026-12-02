@@ -129,6 +129,36 @@ describe("replacing a season drops the recap of the last score", () => {
     expect(calls.showToast.mock.calls[0]?.[0]).toMatch(/1 scored game pending verification/);
   });
 
+  /*
+   * A backup's version is written into it, and was never read: a file from a newer build was
+   * restored by whatever this build made of it, over everything here.
+   */
+  it("refuses a backup made by a newer build, of either kind, and says so", async () => {
+    const whole = harness();
+    const full = {
+      app: "league-forecast",
+      backupVersion: 99,
+      storageVersion: 1,
+      exportedAt: "2026-12-01T00:00:00.000Z",
+      activeSeasonId: "s1",
+      seasons: [{ id: "s1", name: "Spring", teams: [], matchups: [], logs: {}, bracketLogs: {} }],
+    };
+    whole.result.current.importBackup(
+      new File([JSON.stringify(full)], "backup.json", { type: "application/json" })
+    );
+    await waitFor(() => expect(whole.calls.showToast).toHaveBeenCalled());
+    expect(whole.calls.showToast.mock.calls[0]?.[0]).toMatch(/newer version of the app/);
+    expect(whole.calls.applySeason).not.toHaveBeenCalled();
+
+    const pool = harness();
+    const rankings = { format: "league-forecast-team-rankings", version: 99, teams: [], games: [] };
+    pool.result.current.importBackup(
+      new File([JSON.stringify(rankings)], "rankings.json", { type: "application/json" })
+    );
+    await waitFor(() => expect(pool.calls.showToast).toHaveBeenCalled());
+    expect(pool.calls.showToast.mock.calls[0]?.[0]).toMatch(/newer version of the app/);
+  });
+
   it("on a reset, which is the path that always did", async () => {
     const { result, calls } = harness();
     await result.current.resetSeason();

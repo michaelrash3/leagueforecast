@@ -1,5 +1,5 @@
 import { useCallback, useRef } from "react";
-import { coerceBackup, type FullBackup, type LiveSeasonData } from "../lib/backup";
+import { BACKUP_VERSION, coerceBackup, type FullBackup, type LiveSeasonData } from "../lib/backup";
 import { displayName } from "../lib/format";
 import { isFinal } from "../lib/util";
 import { summarizeCsvImportIssues } from "../lib/importReport";
@@ -8,6 +8,7 @@ import {
   parseTeamRankingsCsv,
   parseTeamRankingsJson,
   readTeamRankingsBackup,
+  teamRankingsJsonProblem,
   summarizeTeamRankingsBackup,
   teamRankingsBackupIsEmpty,
   teamRankingsCsvSections,
@@ -543,8 +544,23 @@ League Standings — your seasons, schedules and scores — is not touched.`,
           return;
         }
 
+        // A Team Rankings file that must not be restored says why, rather than "could not import".
+        const problem = teamRankingsJsonProblem(raw);
+        if (problem) {
+          showToast(problem, { tone: "error", durationMs: 12000 });
+          return;
+        }
+
         const parsed = coerceBackup(JSON.parse(raw) as unknown);
         if (!parsed) throw new Error("Backup is not a League Forecast backup");
+        // A whole-browser file from a newer build, the same: its version was kept and never read.
+        if (parsed.kind === "full" && parsed.backup.backupVersion > BACKUP_VERSION) {
+          showToast(
+            "This backup was made by a newer version of the app than this one. Reload the page to update, then restore it again.",
+            { tone: "error", durationMs: 12000 }
+          );
+          return;
+        }
         if (parsed.kind === "full") await restoreFullBackup(parsed.backup);
         else await restoreSeasonBackup(parsed.season, parsed.teamRankings);
       } catch (error) {
