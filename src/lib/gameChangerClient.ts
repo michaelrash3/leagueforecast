@@ -371,7 +371,12 @@ export const fetchGcTeam = async (
     return readTeamResult(payload, endpoint, response.status);
   } catch (error) {
     if (isAbortError(error) || signal?.aborted) {
-      return { ok: false, reason: "network", message: "GameChanger pull cancelled." };
+      return {
+        ok: false,
+        reason: "network",
+        message: "GameChanger pull cancelled.",
+        cancelled: true,
+      };
     }
     return {
       ok: false,
@@ -486,7 +491,12 @@ const fetchGcTeamBatch = async (
     return results;
   } catch (error) {
     if (isAbortError(error)) {
-      return forAll({ ok: false, reason: "network", message: "GameChanger pull cancelled." });
+      return forAll({
+        ok: false,
+        reason: "network",
+        message: "GameChanger pull cancelled.",
+        cancelled: true,
+      });
     }
     return forAll({
       ok: false,
@@ -781,6 +791,19 @@ export const fetchGcTeams = async (
         }
         // Nor is being turned away by the proxy: once signed in, a resume asks for these again.
         if (!result.ok && result.reason === "members-only") {
+          onSuppressed?.(teamId);
+          continue;
+        }
+        /*
+         * Nor is a team whose request was in the air when the pull was stopped. Stop ends the
+         * requests under way, and each came back as a failure for every team in its batch, "pull
+         * cancelled"; reported, those teams were settled as failed, and a settled id is one "Carry
+         * on" skips. Stopping a run at its full pace wrote off up to 240 teams that way, to be
+         * found again only under "could not be reached". An answer that did come back before the
+         * stop is still handed over, a failure among them: a team GameChanger throttled or refused
+         * was answered, and is reported as it always was.
+         */
+        if (!result.ok && result.cancelled) {
           onSuppressed?.(teamId);
           continue;
         }
