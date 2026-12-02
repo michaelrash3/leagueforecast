@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildBracketProjection } from "../bracket";
 import { buildDemoSeason } from "../demoSeason";
-import { calculateTeams, rankOptionsFromSettings, rankTeams } from "../sim";
+import { calculateTeams, predictGame, rankOptionsFromSettings, rankTeams } from "../sim";
 import { DEFAULT_SETTINGS, type GameLog, type Team } from "../types";
 
 const team = (id: string, rank: number, tpi: number, games = 0): Team => ({
@@ -41,6 +41,69 @@ const final = (awayRuns: string, homeRuns: string): GameLog => ({
   homeK: "0",
   innings: "6",
   isFinal: true,
+});
+
+/*
+ * A bracket game is the same game wherever it is forecast. Its card handed the forecast the
+ * bracket's own teams, and the forecast works out the league's runs a game from the teams it is
+ * given: a Gold game was scored at the Gold teams' rate and a Silver game at the Silver teams'.
+ */
+describe("a bracket card's forecast", () => {
+  // A league of eight where the top four score far more than the bottom four.
+  const scoring = (
+    id: string,
+    rank: number,
+    tpi: number,
+    runsFor: number,
+    runsAgainst: number
+  ) => ({
+    ...team(id, rank, tpi, 10),
+    rs: runsFor * 10,
+    ra: runsAgainst * 10,
+    rsg: runsFor,
+    rag: runsAgainst,
+  });
+  const league = [
+    scoring("A", 1, 6, 11, 5),
+    scoring("B", 2, 4.5, 10, 6),
+    scoring("C", 3, 3, 9, 7),
+    scoring("D", 4, 1.5, 8, 7),
+    scoring("E", 5, -1.5, 7, 8),
+    scoring("F", 6, -3, 6, 9),
+    scoring("G", 7, -4.5, 5, 10),
+    scoring("H", 8, -6, 4, 11),
+  ];
+  const settings = { ...DEFAULT_SETTINGS, goldCutoff: 4 };
+
+  it.each([
+    ["Gold", 0, "bracket"],
+    ["Silver", 4, "silver-bracket"],
+  ])(
+    "is the game's forecast against the whole league, in the %s bracket",
+    (_, startIndex, idPrefix) => {
+      const projection = buildBracketProjection({
+        teams: league,
+        cutoff: 4,
+        startIndex,
+        idPrefix,
+        logs: {},
+        settings,
+      });
+      const semi = projection.rounds[0]?.[0];
+      const top = semi?.top.team;
+      const bottom = semi?.bottom.team;
+      if (!semi?.prediction || !top || !bottom) throw new Error("no semifinal forecast");
+      const game = { id: semi.id, date: "", away: bottom.id, home: top.id };
+      expect(semi.prediction).toEqual(predictGame(game, league, settings));
+      // And not the forecast against the bracket's four alone, which scores it at their rate.
+      const four = league.slice(startIndex, startIndex + 4);
+      const alone = predictGame(game, four, settings);
+      expect([semi.prediction.awayScore, semi.prediction.homeScore]).not.toEqual([
+        alone.awayScore,
+        alone.homeScore,
+      ]);
+    }
+  );
 });
 
 describe("buildBracketProjection", () => {
