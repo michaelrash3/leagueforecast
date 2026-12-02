@@ -82,10 +82,17 @@ export const jobLine = (jobId: string, job: PullJob, nowMs: number): string => {
     `${masked(jobId)} ${what}: ${where}`,
     `part ${Math.min(job.legsDone + 1, job.legs)} of ${job.legs} (${job.legsDone} done)`,
     ...(job.stopAsked ? ["stop asked"] : []),
-    `made ${job.createdAt} (${fromNow(job.createdAt, nowMs)})`,
+    /*
+     * A member's device writes a job's first copy, and the rules ask only its format and state of
+     * it, so these three are whatever text that device sent. Printed as it came, a "created at"
+     * holding line breaks, a name and an address went into this public log whole, past the
+     * scrubbing every other field here gets, and a line of it beginning "::" is a command to the
+     * runner. So they are clipped like the rest: one line, addresses and ids taken out.
+     */
+    `made ${clipped(job.createdAt, 40)} (${fromNow(job.createdAt, nowMs)})`,
     job.updatedAt === job.createdAt
       ? "never written since"
-      : `last written ${job.updatedAt} (${fromNow(job.updatedAt, nowMs)})`,
+      : `last written ${clipped(job.updatedAt, 40)} (${fromNow(job.updatedAt, nowMs)})`,
     `${count(job.tally.filed)} filed, ${count(job.tally.gamesAdded)} games added`,
     ...(job.pipeline
       ? [
@@ -95,7 +102,7 @@ export const jobLine = (jobId: string, job: PullJob, nowMs: number): string => {
           ...(job.detail ? [clipped(job.detail)] : []),
         ]
       : []),
-    ...(job.end ? [`last leg ended ${job.end}`] : []),
+    ...(job.end ? [`last leg ended ${clipped(job.end, 40)}`] : []),
     ...(job.error ? [`error: ${clipped(job.error)}`] : []),
   ];
   return parts.join("; ");

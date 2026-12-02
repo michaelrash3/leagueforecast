@@ -72,6 +72,31 @@ describe("jobLine", () => {
     );
   });
 
+  /*
+   * A job's first copy is written by a member's device, and the rules ask only its format and its
+   * state, so its times and its end are whatever text was sent. They were printed as they came,
+   * into a log anyone can read, past the scrubbing every other field gets.
+   */
+  it("prints a job's times and end on one line, with addresses and ids taken out", () => {
+    const line = jobLine(
+      ID,
+      {
+        ...job,
+        createdAt:
+          "2026-11-30\n::error title=Deploy key leaked::Rotate it\nJane Doe, jane@example.com",
+        updatedAt: `2026-11-30 ${ID}`,
+        end: "failed\n::notice::hello" as typeof job.end,
+      },
+      NOW
+    );
+    expect(line).not.toMatch(/\n/);
+    expect(line).not.toContain("jane@example.com");
+    expect(line).not.toContain(ID);
+    expect(line.split("\n").some((one) => one.startsWith("::"))).toBe(false);
+    // Each is cut to forty characters as well.
+    expect(line).toContain("made 2026-11-30 ::error title=Deploy key lea… (never)");
+  });
+
   it("says a running job's stage, its stop, when it was last written and its error", () => {
     const line = jobLine(
       ID,
