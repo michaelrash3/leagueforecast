@@ -550,6 +550,69 @@ describe("isSeedingLocked", () => {
 
     expect(isSeedingLocked(openTeams, openRemaining, settings)).toBe(false);
   });
+
+  /*
+   * It tried each side winning once, at the score the model expects, and nothing else. Here C is
+   * second and E third, level but for run differential, and C has D left: a loss by one keeps C
+   * second, and a loss by seven puts E past it, across a cut of two.
+   */
+  it("is not locked where the margin of a game left decides two teams' order", () => {
+    const four = ["A", "C", "E", "D"].map((id) => ({ id, name: id }));
+    const played: [string, string, number, number][] = [
+      ["C", "A", 4, 5],
+      ["E", "A", 4, 5],
+      ["E", "A", 4, 5],
+      ["D", "A", 4, 5],
+      ["D", "A", 4, 5],
+      ["D", "C", 1, 9],
+      ["D", "C", 1, 9],
+      ["D", "E", 1, 9],
+      ["D", "E", 1, 8],
+    ];
+    const games: Matchup[] = [
+      ...played.map(([away, home], at) => ({ id: `g${at}`, date: `5/${at + 1}`, away, home })),
+      { id: "last", date: "5/20", away: "D", home: "C" },
+    ];
+    const scored = Object.fromEntries(
+      played.map(([, , away, home], at) => [
+        `g${at}`,
+        finalLog({ awayRuns: String(away), homeRuns: String(home) }),
+      ])
+    );
+    const last = (awayRuns: string, homeRuns: string) => finalLog({ awayRuns, homeRuns });
+    const cut = { ...settings, goldCutoff: 2 };
+    const order = (logs: Record<string, GameLog>) =>
+      rankTeams(calculateTeams(four, games, logs, cut), rankOptionsFromSettings(cut)).map(
+        (team) => team.id
+      );
+    expect(order(scored)).toEqual(["A", "C", "E", "D"]);
+    expect(order({ ...scored, last: last("3", "2") })).toEqual(["A", "C", "E", "D"]);
+    expect(order({ ...scored, last: last("9", "2") })).toEqual(["A", "E", "C", "D"]);
+
+    const table = rankTeams(calculateTeams(four, games, scored, cut), rankOptionsFromSettings(cut));
+    expect(isSeedingLocked(table, games.slice(-1), cut)).toBe(false);
+  });
+
+  it("is not locked while a team owes games the schedule does not show", () => {
+    const done = [seededTeam("A", 6, 0, 36), seededTeam("B", 3, 3, 4), seededTeam("C", 0, 6, -40)];
+    expect(isSeedingLocked(done, [], settings)).toBe(true);
+    expect(isSeedingLocked(done, [], { ...settings, regularSeasonGamesPerTeam: 8 })).toBe(false);
+  });
+
+  it("checks no more games than it can try every way", () => {
+    // B is five wins clear of C and four behind A: one game between B and C moves nobody.
+    const clear = [seededTeam("A", 9, 0, 60), seededTeam("B", 5, 4, 0), seededTeam("C", 0, 9, -40)];
+    const left = (count: number): Matchup[] =>
+      Array.from({ length: count }, (_, at) => ({
+        id: `r${at}`,
+        date: "5/9",
+        away: "B",
+        home: "C",
+      }));
+    expect(isSeedingLocked(clear, left(1), settings)).toBe(true);
+    // Six is more than is tried, so nothing is claimed.
+    expect(isSeedingLocked(clear, left(6), settings)).toBe(false);
+  });
 });
 
 describe("projectStandings + simulateGoldOdds", () => {

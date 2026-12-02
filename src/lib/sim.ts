@@ -1719,36 +1719,68 @@ const playOwed = (
   byId.delete(OWED_OPPONENT);
 };
 
-export const DEFAULT_SEED_LOCK_REMAINING_GAME_LIMIT = 12;
+/**
+ * The most games left for which seeding is checked for being locked. Each is tried eight ways
+ * (`SEED_LOCK_SCORES`), so four is 4,096 tables at most, and fewer wherever one of them moves a
+ * team: the count it was at twelve games while each was tried two ways. This runs on the page's
+ * thread as scores are typed; with five left a twelve-team table that really is locked took
+ * 277 ms (Node), and with three, 10 ms.
+ */
+export const DEFAULT_SEED_LOCK_REMAINING_GAME_LIMIT = 4;
 
+/**
+ * The ways a game is tried, away runs then home: each side winning by a run, by the most a side is
+ * credited, and by a run in a game of that many; and level, low and high. The tiebreakers read a
+ * game's margin and its runs, each of which only rises or only falls from one of these to another,
+ * so an order that holds at every one of them holds at every score between.
+ */
+const SEED_LOCK_SCORES: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [RUN_SCORE_CAP, 0],
+  [RUN_SCORE_CAP, RUN_SCORE_CAP - 1],
+  [0, 1],
+  [0, RUN_SCORE_CAP],
+  [RUN_SCORE_CAP - 1, RUN_SCORE_CAP],
+  [0, 0],
+  [RUN_SCORE_CAP, RUN_SCORE_CAP],
+];
+
+/**
+ * Whether no result still to come can move any team's place: the bracket's matchups are then set.
+ *
+ * Every game left is tried at the scores that bound what it can do (`SEED_LOCK_SCORES`), a tie
+ * among them. It used to try each side winning, once, at the score the model expects, and so said
+ * locked where the margin decides: second and third level but for run differential, one of them
+ * with a game left it is expected to win, and a loss by one keeps it second where a loss by seven
+ * drops it across the cut. The Forecast then listed bracket games as set matchups that the
+ * regular season could still change.
+ *
+ * Games owed beyond the schedule (`owedGames`) are against nobody yet, and leave nothing locked.
+ */
 export const isSeedingLocked = (
   teams: Team[],
   remaining: Matchup[],
   settings: Settings,
   maxRemainingGames = DEFAULT_SEED_LOCK_REMAINING_GAME_LIMIT
 ) => {
-  const baseline = rankTeams(teams, rankOptionsFromSettings(settings));
+  const options = rankOptionsFromSettings(settings);
+  const baseline = rankTeams(teams, options);
   const baselineRanks = new Map(baseline.map((team) => [team.id, team.rank ?? 99]));
 
+  if (owedGames(teams, remaining, settings).length > 0) return false;
   if (remaining.length === 0) return baseline.length > 0;
   if (remaining.length > maxRemainingGames) return false;
 
-  const ranksMatchBaseline = (candidate: Team[]) => {
-    const rankedCandidate = rankTeams(candidate, rankOptionsFromSettings(settings));
-    return rankedCandidate.every((team) => (team.rank ?? 99) === baselineRanks.get(team.id));
-  };
+  const ranksMatchBaseline = (candidate: Team[]) =>
+    rankTeams(candidate, options).every((team) => (team.rank ?? 99) === baselineRanks.get(team.id));
 
   const testOutcomeTree = (index: number, currentTeams: Team[]): boolean => {
     if (index >= remaining.length) return ranksMatchBaseline(currentTeams);
-
     const game = remaining[index];
     if (!game) return testOutcomeTree(index + 1, currentTeams);
-
-    const awayWins = applyResult(currentTeams, game, game.away, currentTeams, settings);
-    if (!testOutcomeTree(index + 1, awayWins)) return false;
-
-    const homeWins = applyResult(currentTeams, game, game.home, currentTeams, settings);
-    return testOutcomeTree(index + 1, homeWins);
+    return SEED_LOCK_SCORES.every(([awayRuns, homeRuns]) =>
+      testOutcomeTree(index + 1, withScore(currentTeams, game, awayRuns, homeRuns, settings))
+    );
   };
 
   return testOutcomeTree(0, baseline);

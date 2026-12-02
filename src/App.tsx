@@ -1177,8 +1177,8 @@ export default function App() {
   );
 
   const bracketSeedingLocked = useMemo(
-    () => isSeedingLocked(ranked, remainingGames, settings),
-    [ranked, remainingGames, settings]
+    () => isSeedingLocked(ranked, remainingGames, seasonSettings),
+    [ranked, remainingGames, seasonSettings]
   );
 
   const currentSosRanks = useMemo(() => sosRanks(dashboardRows), [dashboardRows]);
