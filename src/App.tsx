@@ -1892,398 +1892,407 @@ export default function App() {
           <main
             // Room below on a phone for the tab bar fixed along the bottom of the screen (2.4).
             className="mx-auto max-w-7xl px-4 pb-32 pt-6 sm:px-6 sm:pb-6 lg:px-8"
-            tabIndex={-1}
-            id={`panel-${activeView}`}
-            role="tabpanel"
-            aria-labelledby={`tab-${activeView}`}
           >
-            {tabReadOnly && (
-              <Suspense fallback={null}>
-                <TabTurnBanner readOnly onUseHere={() => tabTurn()?.useHere()} />
-              </Suspense>
-            )}
-            <LiveLeagueBanner state={liveLeague.state} />
-            {seasonArchived && (
-              <ArchivedBanner onUnarchive={() => seasons.setArchived(activeSeasonId, false)} />
-            )}
-            {/* Kept live, a season that may not be written is read-only: every control that edits
+            {/*
+              The tab's panel is inside the page's main landmark, and is not the landmark itself.
+              One element was both, and a role given to `main` replaces the one it has: League
+              Standings had no main landmark for a screen reader to jump to, which an accessibility
+              check reports on every tab.
+            */}
+            <div
+              tabIndex={-1}
+              id={`panel-${activeView}`}
+              role="tabpanel"
+              aria-labelledby={`tab-${activeView}`}
+            >
+              {tabReadOnly && (
+                <Suspense fallback={null}>
+                  <TabTurnBanner readOnly onUseHere={() => tabTurn()?.useHere()} />
+                </Suspense>
+              )}
+              <LiveLeagueBanner state={liveLeague.state} />
+              {seasonArchived && (
+                <ArchivedBanner onUnarchive={() => seasons.setArchived(activeSeasonId, false)} />
+              )}
+              {/* Kept live, a season that may not be written is read-only: every control that edits
               it is off (`EditLock`), and what only reads it stays usable. */}
-            <SeasonEditable value={leagueEditable}>
-              {/* Each view loads on demand (2.1): a placeholder while it does, and a failed load is
+              <SeasonEditable value={leagueEditable}>
+                {/* Each view loads on demand (2.1): a placeholder while it does, and a failed load is
                 one view's Try again, not a blank page. */}
-              <ErrorBoundary
-                key={activeView}
-                area={VIEW_LABELS[activeView]}
-                onReset={() => {
-                  resetView(activeView);
-                  // The empty season's start screen and the schedule paste are drawn here too, and a
-                  // load either failed is forgotten the same way, or Try again would only repeat it.
-                  emptyStateView.reset();
-                  schedulePasteView.reset();
-                }}
-              >
-                <Suspense fallback={<LoadingPanel area={VIEW_LABELS[activeView]} />}>
-                  {teams.length === 0 ? (
-                    <EmptyState
-                      importCSV={importCSV}
-                      importBackup={importBackup}
-                      saveTeamList={() => {
-                        if (saveTeamList(builderTeamNames(seasonBuilderText))) {
-                          setSeasonBuilderText("");
-                          setActiveView("games");
-                        }
-                      }}
-                      downloadRoundRobinCSV={downloadRoundRobinCSV}
-                      seasonBuilderText={seasonBuilderText}
-                      setSeasonBuilderText={setSeasonBuilderText}
-                      teams={teams}
-                      loadDemoSeason={loadDemoSeason}
-                      openTour={() => setShowTour(true)}
-                      schedulePaste={schedulePaste}
-                      startFromClubs={(close) => (
-                        <Suspense fallback={<LoadingPanel area="Team Rankings clubs" />}>
-                          <StartFromClubs
-                            live={rankingsLive}
-                            today={todayIsoDay()}
-                            innings={settings.defaultGameInnings}
-                            onCreate={(made, page) => {
-                              close();
-                              void startSeasonFromClubs(made, page);
-                            }}
-                            onClose={close}
-                          />
-                        </Suspense>
-                      )}
-                      startFromGcOrg={(close) => (
-                        <Suspense fallback={<LoadingPanel area="GameChanger organization" />}>
-                          <StartFromGcOrg
-                            live={rankingsLive}
-                            innings={settings.defaultGameInnings}
-                            onCreate={(made, page) => {
-                              close();
-                              void startSeasonFromClubs(made, page, "GameChanger");
-                            }}
-                            onClose={close}
-                          />
-                        </Suspense>
-                      )}
-                    />
-                  ) : activeView === "dashboard" ? (
-                    <DashboardView
-                      look={{
-                        seasonId: activeSeasonId,
-                        createdAt: activeCreatedAt,
-                        ready: lookReady,
-                        rows: dashboardRows,
-                        matchups,
-                        logs,
-                        followed: ourTeamId ?? null,
-                        withGold: hasCutLine,
-                      }}
-                      seasonFinal={seasonFinal}
-                      archived={seasonArchived}
-                      onArchive={(archive) => seasons.setArchived(activeSeasonId, archive)}
-                      hasCutLine={hasCutLine}
-                      engine={predictionEngine}
-                      gameForecast={gameForecast}
-                      backtestResult={backtestResult}
-                      teamsById={liveById}
-                      matchups={matchups}
-                      setActiveView={setActiveView}
-                      findings={openFindings}
-                      digest={{
-                        changes: digest.changes,
-                        followed: ourTeamId,
-                        nameOf,
-                        hasGame: (gameId) => matchups.some((game) => game.id === gameId),
-                        onOpenGame: (gameId) =>
-                          openFindingTarget({ kind: "game", id: gameId, label: "" }),
-                        onOpenTeam: (teamId) =>
-                          openFindingTarget({ kind: "team", id: teamId, label: "" }),
-                        onAcknowledge: digest.acknowledge,
-                        listed: digest.listed,
-                        onAcknowledgeListed: digest.acknowledgeListed,
-                      }}
-                      ourTeam={
-                        // Not locked: the team followed is this browser's own pick, never a setting
-                        // that travels, and "Enter a score" only goes to the schedule.
-                        <OurTeamCard
-                          summary={ourTeam}
-                          {...(ourClubRank ? { clubRank: ourClubRank } : {})}
-                          teams={teams}
-                          onPick={pickOurTeam}
-                          onEnterScore={(teamId) => {
-                            setScoreboardTeamFilter(teamId);
-                            setActiveView("games");
-                          }}
-                        />
-                      }
-                    />
-                  ) : activeView === "power" ? (
-                    <PowerRatingsView engine={predictionEngine} />
-                  ) : activeView === "standings" ? (
-                    <StandingsView
-                      rankOptions={rankOptions}
-                      nationalRank={(teamId) =>
-                        leagueClubRankFor(activeSeasonId, teamId, scoutClubs)
-                      }
-                      onScout={scoutClub}
-                      goldCutoff={goldCutoff}
-                      latestCompletedDate={latestCompletedDate}
-                      lastImpact={lastImpact}
-                      dismissImpact={() => setLastImpact(null)}
-                      copyRecap={async () => {
-                        if (!lastImpact) return;
-                        const md = recapToMarkdown(settings.seasonLabel, lastImpact.recapItems);
-                        try {
-                          await navigator.clipboard.writeText(md);
-                          showToast("Recap copied.", { tone: "success" });
-                        } catch {
-                          showToast("Could not copy recap to clipboard.", { tone: "error" });
-                        }
-                      }}
-                      copyStory={async () => {
-                        if (!lastImpact) return;
-                        const story =
-                          storyText ||
-                          recapToStoryBrief(settings.seasonLabel, lastImpact.recapItems);
-                        try {
-                          await navigator.clipboard.writeText(story);
-                          showToast("League story copied.", { tone: "success" });
-                        } catch {
-                          showToast("Could not copy story to clipboard.", { tone: "error" });
-                        }
-                      }}
-                      dashboardRows={dashboardRows}
-                      hasCutLine={hasCutLine}
-                      storyText={storyText}
-                      storySource={aiStory.status === "ready" ? aiStory.provider : "local"}
-                      storyModel={aiStory.model}
-                      storyLoading={aiStory.status === "loading"}
-                      storyUnavailableReason={
-                        aiStory.status === "unavailable" || aiStory.status === "error"
-                          ? (aiStory.reason ?? "upstream-error")
-                          : null
-                      }
-                      storyErrorMessage={aiStory.message}
-                      retryStory={aiStory.retry}
-                      storyWaiting={aiStory.waiting}
-                      askStory={aiStory.ask}
-                      currentSosRanks={currentSosRanks}
-                      statusClass={statusClass}
-                      statusLabel={statusLabel}
-                      formatGoldPct={formatGoldPct}
-                      formatGoldMargin={(team) =>
-                        formatProbabilityMargin((team.goldPctMargin ?? 0) / 100)
-                      }
-                      onSelectTeam={openTeamData}
-                    />
-                  ) : activeView === "teamStats" ? (
-                    <TeamStatsView
-                      leagueAverageStats={leagueAverageStats}
-                      statRankings={statRankings}
-                      pitchMode={settings.pitchMode}
-                      trackErrors={settings.trackErrors}
-                      runsOnly={runsOnly}
-                      matrixTeams={headToHeadMatrixTeams}
-                      headToHeadCell={headToHeadCell}
-                      headToHeadRecord={headToHeadRecord}
-                    />
-                  ) : activeView === "model" ? (
-                    <ModelView
-                      goldCutoff={goldCutoff}
-                      modelRows={modelRows}
-                      bracketProjection={bracketProjection}
-                      silverBracketProjection={silverBracketProjection}
-                      updateBracketLog={updateBracketLog}
-                      toggleBracketFinal={toggleBracketFinal}
-                      clearBracketScores={clearBracketScores}
-                      seedRangeForTeam={seedRangeForTeam}
-                      seedRangesPausedUntil={
-                        exactScenarioAnalysisEnabled ? null : EXACT_SCENARIO_REMAINING_GAME_LIMIT
-                      }
-                      gamesThatMatterMost={gamesThatMatterMost}
-                      scheduleDifficultyForTeam={scheduleDifficultyForTeam}
-                      formatGoldPct={formatGoldPct}
-                      formatGoldMargin={(team) =>
-                        formatProbabilityMargin((team.goldPctMargin ?? 0) / 100)
-                      }
-                      projectedCutLineTeams={projectedCutLineTeams}
-                      nextTwoSwingGames={nextTwoSwingGames}
-                      gameForecasts={gameForecasts}
-                      byId={liveById}
-                      gameStatusClasses={gameStatusClasses}
-                      teams={teams}
-                      matchups={matchups}
-                      logs={logs}
-                      settings={settings}
-                      cutoff={goldCutoff}
-                      onSelectTeam={openTeamData}
-                      liveTeams={liveTeams}
-                      remainingGames={remainingGames}
-                      backtestResult={backtestResult}
-                      bracketOdds={bracketOdds}
-                      clinchingPaths={clinchingPaths}
-                      cutLineSnapshot={cutLineSnapshot}
-                      timelineEntries={timelineEntries}
-                      hasCutLine={hasCutLine}
-                      hasPostseason={hasPostseason}
-                      forecastStoryText={
-                        forecastStory.status === "ready" ? forecastStory.summary : ""
-                      }
-                      forecastStoryModel={forecastStory.model}
-                      forecastStoryProvider={forecastStory.provider}
-                      forecastStoryLoading={forecastStory.status === "loading"}
-                      forecastStoryUnavailableReason={
-                        forecastStory.status === "unavailable" || forecastStory.status === "error"
-                          ? (forecastStory.reason ?? "upstream-error")
-                          : null
-                      }
-                      forecastStoryErrorMessage={forecastStory.message}
-                      retryForecastStory={forecastStory.retry}
-                      forecastStoryWaiting={forecastStory.waiting}
-                      askForecastStory={forecastStory.ask}
-                      raceInput={{ teams, matchups, logs, settings }}
-                      followId={ourTeamId}
-                      // A scenario link waiting to be opened needs the machine on screen to open it.
-                      {...(incomingScenario?.seasonId === activeSeasonId
-                        ? { startOn: "machine" as const }
-                        : {})}
-                      playoffMachine={
-                        <PlayoffMachine
-                          teams={teams}
-                          matchups={matchups}
-                          logs={deferredLogs}
-                          settings={seasonSettings}
-                          liveTeams={liveTeams}
-                          ratings={predictionEngine.ratings}
-                          remainingGames={remainingGames}
-                          cutoff={goldCutoff}
-                          hasCutLine={hasCutLine}
-                          currentRows={dashboardRows}
-                          oddsSeed={oddsSeed}
-                          iterations={SIM_ITERATIONS}
-                          seasonId={activeSeasonId}
-                          seasonKey={activeSeasonKey}
-                          followedTeamId={ourTeamId}
-                          incoming={
-                            incomingScenario?.seasonId === activeSeasonId
-                              ? incomingScenario.id
-                              : null
-                          }
-                          onIncomingOpened={incomingScenarioOpened}
-                          left={playoffLeft}
-                          onLeave={setPlayoffLeft}
-                        />
-                      }
-                    />
-                  ) : activeView === "quality" ? (
-                    <DataQualityView
-                      findings={openFindings}
-                      putAside={asideFindings}
-                      tier={predictionEngine.dataQuality.tier}
-                      preview={previewRepair}
-                      onOpen={openFindingTarget}
-                      onRepair={(finding) => void repairFinding(finding)}
-                      onPutAside={putFindingAside}
-                      onBringBack={bringFindingBack}
-                    />
-                  ) : activeView === "settings" ? (
-                    // A grid's gap, not `space-y`: the club picker is inside an `EditLock`, a box
-                    // laid out as if it were not there, which takes no margin, so under `space-y`
-                    // the Settings title sat against the card above it.
-                    <div className="grid grid-cols-1 gap-6">
-                      <SeasonManager
-                        seasons={seasons.all}
-                        activeSeasonId={activeSeasonId}
-                        archived={archivedSeasons}
-                        onSwitch={seasons.switchTo}
-                        onCreate={seasons.create}
-                        onDuplicate={seasons.duplicate}
-                        onDelete={(id) => void seasons.remove(id)}
-                        onArchive={seasons.setArchived}
-                      />
-                      {/* Above Settings because it answers the question the "Team Rankings results"
-                    setting down there raises: which club is which. */}
-                      <EditLock>
-                        <ScoutLinkPanel
-                          bridge={scoutBridge}
-                          {...(scoutUnanswered ? { unanswered: scoutUnanswered } : {})}
-                          {...(scoutPublishedAt ? { publishedAt: scoutPublishedAt } : {})}
-                          candidatesFor={scoutCandidatesFor}
-                          wideOptions={scoutWideOptions}
-                          {...(scoutWideStatus ? { wideStatus: scoutWideStatus } : {})}
-                          onWide={wantScoutWide}
-                          onShown={wantScoutLinks}
-                          seasonLabel={settings.seasonLabel}
-                          countingOn={settings.useScoutResults}
-                          onPick={setScoutLink}
-                        />
-                      </EditLock>
-                      <SettingsView
-                        onOpenCloud={cloud.kind === "off" ? undefined : cloudPanel.show}
-                        replacedBackup={REPLACED_BACKUP}
-                        settings={settings}
-                        setSettings={setSettings}
-                        teamsCount={teams.length}
+                <ErrorBoundary
+                  key={activeView}
+                  area={VIEW_LABELS[activeView]}
+                  onReset={() => {
+                    resetView(activeView);
+                    // The empty season's start screen and the schedule paste are drawn here too, and a
+                    // load either failed is forgotten the same way, or Try again would only repeat it.
+                    emptyStateView.reset();
+                    schedulePasteView.reset();
+                  }}
+                >
+                  <Suspense fallback={<LoadingPanel area={VIEW_LABELS[activeView]} />}>
+                    {teams.length === 0 ? (
+                      <EmptyState
                         importCSV={importCSV}
                         importBackup={importBackup}
-                        exportCSV={exportCSV}
-                        exportBackup={exportBackup}
-                        resetSeason={resetSeason}
+                        saveTeamList={() => {
+                          if (saveTeamList(builderTeamNames(seasonBuilderText))) {
+                            setSeasonBuilderText("");
+                            setActiveView("games");
+                          }
+                        }}
+                        downloadRoundRobinCSV={downloadRoundRobinCSV}
+                        seasonBuilderText={seasonBuilderText}
+                        setSeasonBuilderText={setSeasonBuilderText}
+                        teams={teams}
                         loadDemoSeason={loadDemoSeason}
-                        summaryMode={summaryMode}
-                        onSummaryMode={setSummaryMode}
-                        notifyPrefs={notifyPrefs}
-                        onNotifyPrefs={setNotifyPrefs}
-                        followedName={ourTeamId ? nameOf(ourTeamId) : null}
+                        openTour={() => setShowTour(true)}
+                        schedulePaste={schedulePaste}
+                        startFromClubs={(close) => (
+                          <Suspense fallback={<LoadingPanel area="Team Rankings clubs" />}>
+                            <StartFromClubs
+                              live={rankingsLive}
+                              today={todayIsoDay()}
+                              innings={settings.defaultGameInnings}
+                              onCreate={(made, page) => {
+                                close();
+                                void startSeasonFromClubs(made, page);
+                              }}
+                              onClose={close}
+                            />
+                          </Suspense>
+                        )}
+                        startFromGcOrg={(close) => (
+                          <Suspense fallback={<LoadingPanel area="GameChanger organization" />}>
+                            <StartFromGcOrg
+                              live={rankingsLive}
+                              innings={settings.defaultGameInnings}
+                              onCreate={(made, page) => {
+                                close();
+                                void startSeasonFromClubs(made, page, "GameChanger");
+                              }}
+                              onClose={close}
+                            />
+                          </Suspense>
+                        )}
                       />
-                    </div>
-                  ) : (
-                    <GamesView
-                      teams={teams}
-                      matchups={matchups}
-                      logs={logs}
-                      scoreboardGames={scoreboardGames}
-                      scoreboardPredictions={scoreboardPredictions}
-                      scoreboardTeamFilter={scoreboardTeamFilter}
-                      pitchMode={settings.pitchMode}
-                      trackErrors={settings.trackErrors}
-                      runsOnly={runsOnly}
-                      setScoreboardTeamFilter={setScoreboardTeamFilter}
-                      newDate={newDate}
-                      setNewDate={setNewDate}
-                      newAway={newAway}
-                      setNewAway={setNewAway}
-                      newHome={newHome}
-                      setNewHome={setNewHome}
-                      addGameValid={addGameValid}
-                      addGame={addGame}
-                      toggleFinal={toggleFinal}
-                      swapGame={swapGame}
-                      removeGame={removeGame}
-                      updateLog={updateLog}
-                      setMatchups={setMatchups}
-                      gameStatusClasses={gameStatusClasses}
-                      seasonGamesFinalized={matchups.length > 0 && remainingGames.length === 0}
-                      bracketProjection={bracketProjection}
-                      silverBracketProjection={silverBracketProjection}
-                      updateBracketLog={updateBracketLog}
-                      toggleBracketFinal={toggleBracketFinal}
-                      scoreFillPlan={scoreFillPlan}
-                      {...(scoreFillPublishedAt ? { scoreFillPublishedAt } : {})}
-                      scoreFillAsking={scoreFillAsking}
-                      openScoreFill={openScoreFill}
-                      closeScoreFill={closeScoreFill}
-                      applyScoreFill={applyScoreFill}
-                      seasonLabel={settings.seasonLabel}
-                      teamList={teamListControls}
-                      schedulePaste={schedulePaste}
-                    />
-                  )}
-                </Suspense>
-              </ErrorBoundary>
-            </SeasonEditable>
+                    ) : activeView === "dashboard" ? (
+                      <DashboardView
+                        look={{
+                          seasonId: activeSeasonId,
+                          createdAt: activeCreatedAt,
+                          ready: lookReady,
+                          rows: dashboardRows,
+                          matchups,
+                          logs,
+                          followed: ourTeamId ?? null,
+                          withGold: hasCutLine,
+                        }}
+                        seasonFinal={seasonFinal}
+                        archived={seasonArchived}
+                        onArchive={(archive) => seasons.setArchived(activeSeasonId, archive)}
+                        hasCutLine={hasCutLine}
+                        engine={predictionEngine}
+                        gameForecast={gameForecast}
+                        backtestResult={backtestResult}
+                        teamsById={liveById}
+                        matchups={matchups}
+                        setActiveView={setActiveView}
+                        findings={openFindings}
+                        digest={{
+                          changes: digest.changes,
+                          followed: ourTeamId,
+                          nameOf,
+                          hasGame: (gameId) => matchups.some((game) => game.id === gameId),
+                          onOpenGame: (gameId) =>
+                            openFindingTarget({ kind: "game", id: gameId, label: "" }),
+                          onOpenTeam: (teamId) =>
+                            openFindingTarget({ kind: "team", id: teamId, label: "" }),
+                          onAcknowledge: digest.acknowledge,
+                          listed: digest.listed,
+                          onAcknowledgeListed: digest.acknowledgeListed,
+                        }}
+                        ourTeam={
+                          // Not locked: the team followed is this browser's own pick, never a setting
+                          // that travels, and "Enter a score" only goes to the schedule.
+                          <OurTeamCard
+                            summary={ourTeam}
+                            {...(ourClubRank ? { clubRank: ourClubRank } : {})}
+                            teams={teams}
+                            onPick={pickOurTeam}
+                            onEnterScore={(teamId) => {
+                              setScoreboardTeamFilter(teamId);
+                              setActiveView("games");
+                            }}
+                          />
+                        }
+                      />
+                    ) : activeView === "power" ? (
+                      <PowerRatingsView engine={predictionEngine} />
+                    ) : activeView === "standings" ? (
+                      <StandingsView
+                        rankOptions={rankOptions}
+                        nationalRank={(teamId) =>
+                          leagueClubRankFor(activeSeasonId, teamId, scoutClubs)
+                        }
+                        onScout={scoutClub}
+                        goldCutoff={goldCutoff}
+                        latestCompletedDate={latestCompletedDate}
+                        lastImpact={lastImpact}
+                        dismissImpact={() => setLastImpact(null)}
+                        copyRecap={async () => {
+                          if (!lastImpact) return;
+                          const md = recapToMarkdown(settings.seasonLabel, lastImpact.recapItems);
+                          try {
+                            await navigator.clipboard.writeText(md);
+                            showToast("Recap copied.", { tone: "success" });
+                          } catch {
+                            showToast("Could not copy recap to clipboard.", { tone: "error" });
+                          }
+                        }}
+                        copyStory={async () => {
+                          if (!lastImpact) return;
+                          const story =
+                            storyText ||
+                            recapToStoryBrief(settings.seasonLabel, lastImpact.recapItems);
+                          try {
+                            await navigator.clipboard.writeText(story);
+                            showToast("League story copied.", { tone: "success" });
+                          } catch {
+                            showToast("Could not copy story to clipboard.", { tone: "error" });
+                          }
+                        }}
+                        dashboardRows={dashboardRows}
+                        hasCutLine={hasCutLine}
+                        storyText={storyText}
+                        storySource={aiStory.status === "ready" ? aiStory.provider : "local"}
+                        storyModel={aiStory.model}
+                        storyLoading={aiStory.status === "loading"}
+                        storyUnavailableReason={
+                          aiStory.status === "unavailable" || aiStory.status === "error"
+                            ? (aiStory.reason ?? "upstream-error")
+                            : null
+                        }
+                        storyErrorMessage={aiStory.message}
+                        retryStory={aiStory.retry}
+                        storyWaiting={aiStory.waiting}
+                        askStory={aiStory.ask}
+                        currentSosRanks={currentSosRanks}
+                        statusClass={statusClass}
+                        statusLabel={statusLabel}
+                        formatGoldPct={formatGoldPct}
+                        formatGoldMargin={(team) =>
+                          formatProbabilityMargin((team.goldPctMargin ?? 0) / 100)
+                        }
+                        onSelectTeam={openTeamData}
+                      />
+                    ) : activeView === "teamStats" ? (
+                      <TeamStatsView
+                        leagueAverageStats={leagueAverageStats}
+                        statRankings={statRankings}
+                        pitchMode={settings.pitchMode}
+                        trackErrors={settings.trackErrors}
+                        runsOnly={runsOnly}
+                        matrixTeams={headToHeadMatrixTeams}
+                        headToHeadCell={headToHeadCell}
+                        headToHeadRecord={headToHeadRecord}
+                      />
+                    ) : activeView === "model" ? (
+                      <ModelView
+                        goldCutoff={goldCutoff}
+                        modelRows={modelRows}
+                        bracketProjection={bracketProjection}
+                        silverBracketProjection={silverBracketProjection}
+                        updateBracketLog={updateBracketLog}
+                        toggleBracketFinal={toggleBracketFinal}
+                        clearBracketScores={clearBracketScores}
+                        seedRangeForTeam={seedRangeForTeam}
+                        seedRangesPausedUntil={
+                          exactScenarioAnalysisEnabled ? null : EXACT_SCENARIO_REMAINING_GAME_LIMIT
+                        }
+                        gamesThatMatterMost={gamesThatMatterMost}
+                        scheduleDifficultyForTeam={scheduleDifficultyForTeam}
+                        formatGoldPct={formatGoldPct}
+                        formatGoldMargin={(team) =>
+                          formatProbabilityMargin((team.goldPctMargin ?? 0) / 100)
+                        }
+                        projectedCutLineTeams={projectedCutLineTeams}
+                        nextTwoSwingGames={nextTwoSwingGames}
+                        gameForecasts={gameForecasts}
+                        byId={liveById}
+                        gameStatusClasses={gameStatusClasses}
+                        teams={teams}
+                        matchups={matchups}
+                        logs={logs}
+                        settings={settings}
+                        cutoff={goldCutoff}
+                        onSelectTeam={openTeamData}
+                        liveTeams={liveTeams}
+                        remainingGames={remainingGames}
+                        backtestResult={backtestResult}
+                        bracketOdds={bracketOdds}
+                        clinchingPaths={clinchingPaths}
+                        cutLineSnapshot={cutLineSnapshot}
+                        timelineEntries={timelineEntries}
+                        hasCutLine={hasCutLine}
+                        hasPostseason={hasPostseason}
+                        forecastStoryText={
+                          forecastStory.status === "ready" ? forecastStory.summary : ""
+                        }
+                        forecastStoryModel={forecastStory.model}
+                        forecastStoryProvider={forecastStory.provider}
+                        forecastStoryLoading={forecastStory.status === "loading"}
+                        forecastStoryUnavailableReason={
+                          forecastStory.status === "unavailable" || forecastStory.status === "error"
+                            ? (forecastStory.reason ?? "upstream-error")
+                            : null
+                        }
+                        forecastStoryErrorMessage={forecastStory.message}
+                        retryForecastStory={forecastStory.retry}
+                        forecastStoryWaiting={forecastStory.waiting}
+                        askForecastStory={forecastStory.ask}
+                        raceInput={{ teams, matchups, logs, settings }}
+                        followId={ourTeamId}
+                        // A scenario link waiting to be opened needs the machine on screen to open it.
+                        {...(incomingScenario?.seasonId === activeSeasonId
+                          ? { startOn: "machine" as const }
+                          : {})}
+                        playoffMachine={
+                          <PlayoffMachine
+                            teams={teams}
+                            matchups={matchups}
+                            logs={deferredLogs}
+                            settings={seasonSettings}
+                            liveTeams={liveTeams}
+                            ratings={predictionEngine.ratings}
+                            remainingGames={remainingGames}
+                            cutoff={goldCutoff}
+                            hasCutLine={hasCutLine}
+                            currentRows={dashboardRows}
+                            oddsSeed={oddsSeed}
+                            iterations={SIM_ITERATIONS}
+                            seasonId={activeSeasonId}
+                            seasonKey={activeSeasonKey}
+                            followedTeamId={ourTeamId}
+                            incoming={
+                              incomingScenario?.seasonId === activeSeasonId
+                                ? incomingScenario.id
+                                : null
+                            }
+                            onIncomingOpened={incomingScenarioOpened}
+                            left={playoffLeft}
+                            onLeave={setPlayoffLeft}
+                          />
+                        }
+                      />
+                    ) : activeView === "quality" ? (
+                      <DataQualityView
+                        findings={openFindings}
+                        putAside={asideFindings}
+                        tier={predictionEngine.dataQuality.tier}
+                        preview={previewRepair}
+                        onOpen={openFindingTarget}
+                        onRepair={(finding) => void repairFinding(finding)}
+                        onPutAside={putFindingAside}
+                        onBringBack={bringFindingBack}
+                      />
+                    ) : activeView === "settings" ? (
+                      // A grid's gap, not `space-y`: the club picker is inside an `EditLock`, a box
+                      // laid out as if it were not there, which takes no margin, so under `space-y`
+                      // the Settings title sat against the card above it.
+                      <div className="grid grid-cols-1 gap-6">
+                        <SeasonManager
+                          seasons={seasons.all}
+                          activeSeasonId={activeSeasonId}
+                          archived={archivedSeasons}
+                          onSwitch={seasons.switchTo}
+                          onCreate={seasons.create}
+                          onDuplicate={seasons.duplicate}
+                          onDelete={(id) => void seasons.remove(id)}
+                          onArchive={seasons.setArchived}
+                        />
+                        {/* Above Settings because it answers the question the "Team Rankings results"
+                    setting down there raises: which club is which. */}
+                        <EditLock>
+                          <ScoutLinkPanel
+                            bridge={scoutBridge}
+                            {...(scoutUnanswered ? { unanswered: scoutUnanswered } : {})}
+                            {...(scoutPublishedAt ? { publishedAt: scoutPublishedAt } : {})}
+                            candidatesFor={scoutCandidatesFor}
+                            wideOptions={scoutWideOptions}
+                            {...(scoutWideStatus ? { wideStatus: scoutWideStatus } : {})}
+                            onWide={wantScoutWide}
+                            onShown={wantScoutLinks}
+                            seasonLabel={settings.seasonLabel}
+                            countingOn={settings.useScoutResults}
+                            onPick={setScoutLink}
+                          />
+                        </EditLock>
+                        <SettingsView
+                          onOpenCloud={cloud.kind === "off" ? undefined : cloudPanel.show}
+                          replacedBackup={REPLACED_BACKUP}
+                          settings={settings}
+                          setSettings={setSettings}
+                          teamsCount={teams.length}
+                          importCSV={importCSV}
+                          importBackup={importBackup}
+                          exportCSV={exportCSV}
+                          exportBackup={exportBackup}
+                          resetSeason={resetSeason}
+                          loadDemoSeason={loadDemoSeason}
+                          summaryMode={summaryMode}
+                          onSummaryMode={setSummaryMode}
+                          notifyPrefs={notifyPrefs}
+                          onNotifyPrefs={setNotifyPrefs}
+                          followedName={ourTeamId ? nameOf(ourTeamId) : null}
+                        />
+                      </div>
+                    ) : (
+                      <GamesView
+                        teams={teams}
+                        matchups={matchups}
+                        logs={logs}
+                        scoreboardGames={scoreboardGames}
+                        scoreboardPredictions={scoreboardPredictions}
+                        scoreboardTeamFilter={scoreboardTeamFilter}
+                        pitchMode={settings.pitchMode}
+                        trackErrors={settings.trackErrors}
+                        runsOnly={runsOnly}
+                        setScoreboardTeamFilter={setScoreboardTeamFilter}
+                        newDate={newDate}
+                        setNewDate={setNewDate}
+                        newAway={newAway}
+                        setNewAway={setNewAway}
+                        newHome={newHome}
+                        setNewHome={setNewHome}
+                        addGameValid={addGameValid}
+                        addGame={addGame}
+                        toggleFinal={toggleFinal}
+                        swapGame={swapGame}
+                        removeGame={removeGame}
+                        updateLog={updateLog}
+                        setMatchups={setMatchups}
+                        gameStatusClasses={gameStatusClasses}
+                        seasonGamesFinalized={matchups.length > 0 && remainingGames.length === 0}
+                        bracketProjection={bracketProjection}
+                        silverBracketProjection={silverBracketProjection}
+                        updateBracketLog={updateBracketLog}
+                        toggleBracketFinal={toggleBracketFinal}
+                        scoreFillPlan={scoreFillPlan}
+                        {...(scoreFillPublishedAt ? { scoreFillPublishedAt } : {})}
+                        scoreFillAsking={scoreFillAsking}
+                        openScoreFill={openScoreFill}
+                        closeScoreFill={closeScoreFill}
+                        applyScoreFill={applyScoreFill}
+                        seasonLabel={settings.seasonLabel}
+                        teamList={teamListControls}
+                        schedulePaste={schedulePaste}
+                      />
+                    )}
+                  </Suspense>
+                </ErrorBoundary>
+              </SeasonEditable>
+            </div>
           </main>
         )}
 
