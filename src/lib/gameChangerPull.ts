@@ -110,6 +110,37 @@ export const settleTeam = (
 };
 
 /**
+ * `settleTeam` for a whole batch at once: each team dealt with, a permanent failure kept beside
+ * it. What a pull's flush settles, twenty-five to a few thousand teams at a time. One pass, where
+ * settling them one by one read and copied the settled list for each: 5,000 teams onto a cursor
+ * of 100,000 took six seconds on the page's thread.
+ */
+export const settleTeams = (
+  progress: GcPullProgress,
+  teamIds: readonly string[],
+  now: string,
+  failureOf: (teamId: string) => Omit<GcPullFailure, "teamId"> | undefined = () => undefined
+): GcPullProgress => {
+  const settled = new Set(progress.settled);
+  const adding = [...new Set(teamIds)].filter((teamId) => !settled.has(teamId));
+  if (adding.length === 0) return progress;
+  const failed = adding.flatMap((teamId) => {
+    const failure = failureOf(teamId);
+    return failure ? [{ teamId, ...failure }] : [];
+  });
+  const again = new Set(failed.map((entry) => entry.teamId));
+  return {
+    ...progress,
+    settled: [...progress.settled, ...adding],
+    failures:
+      failed.length > 0
+        ? [...progress.failures.filter((entry) => !again.has(entry.teamId)), ...failed]
+        : progress.failures,
+    updatedAt: now,
+  };
+};
+
+/**
  * Records teams as dealt with that were never asked for: their answer was already known, so a
  * request would only fetch it again. A club somebody threw out is the case, which the importer
  * refuses after its profile and games have been fetched. One set rather than `settleTeam` per id,

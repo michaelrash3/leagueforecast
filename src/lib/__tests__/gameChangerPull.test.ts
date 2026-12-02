@@ -8,6 +8,7 @@ import {
   retryFailures,
   retryableIds,
   settleTeam,
+  settleTeams,
   settleWithoutAsking,
   startPull,
   type GcPullProgress,
@@ -99,6 +100,38 @@ describe("settleTeam", () => {
     expect(progress.failures).toEqual([
       { teamId: ids[0], reason: "not-found", message: "GameChanger has no team with that id." },
     ]);
+  });
+});
+
+/*
+ * A flush settles a batch, and settled them one by one: each read the settled list and copied it,
+ * so 5,000 teams onto a cursor of 100,000 took six seconds on the page's thread. One pass gives
+ * the same progress.
+ */
+describe("settling a batch at once", () => {
+  const failure = {
+    reason: "not-found" as const,
+    message: "GameChanger has no team with that id.",
+  };
+
+  it("gives what settling each team in turn gives", () => {
+    const started = settleTeam(startPull(ids, NOW), ids[1]!, NOW);
+    // One already settled, one twice, one that failed for good.
+    const batch = [ids[2]!, ids[1]!, ids[0]!, ids[2]!];
+    const failureOf = (teamId: string) => (teamId === ids[0] ? failure : undefined);
+    const oneByOne = batch.reduce(
+      (progress, teamId) => settleTeam(progress, teamId, LATER, failureOf(teamId)),
+      started
+    );
+    expect(settleTeams(started, batch, LATER, failureOf)).toEqual(oneByOne);
+    expect(oneByOne.settled).toEqual([ids[1], ids[2], ids[0]]);
+    expect(oneByOne.failures).toEqual([{ teamId: ids[0], ...failure }]);
+  });
+
+  it("hands back the same progress when every team was settled already", () => {
+    const started = settleTeam(startPull(ids, NOW), ids[1]!, NOW);
+    expect(settleTeams(started, [ids[1]!], LATER, () => failure)).toBe(started);
+    expect(settleTeams(started, [], LATER)).toBe(started);
   });
 });
 

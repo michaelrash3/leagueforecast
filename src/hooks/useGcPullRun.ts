@@ -29,7 +29,7 @@ import {
   pullView,
   remainingIds,
   retryableIds,
-  settleTeam,
+  settleTeams,
   settleWithoutAsking,
   startPull,
 } from "../lib/gameChangerPull";
@@ -516,15 +516,13 @@ export function useGcPullRun({
             controller.abort();
             return;
           }
-          const at = nowIso();
-          batch.forEach((teamId) => {
-            progressRef.current = settleTeam(
-              progressRef.current ?? progress,
-              teamId,
-              at,
-              failures.get(teamId)
-            );
-          });
+          // The batch in one pass (`settleTeams`), as it grows to thousands on a long list.
+          progressRef.current = settleTeams(
+            progressRef.current ?? progress,
+            batch,
+            nowIso(),
+            (id) => failures.get(id)
+          );
           if (progressRef.current) onSaveProgress(progressRef.current);
           sample(true);
         });
