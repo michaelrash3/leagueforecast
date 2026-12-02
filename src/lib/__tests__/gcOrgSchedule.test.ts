@@ -247,6 +247,40 @@ describe("the games between an organization's teams", () => {
     expect(orgDraft([pulled("A", "Aces", [])], ["A"]).games).toEqual([]);
   });
 
+  /*
+   * Two of a league's teams told apart only by a coach's name in brackets. Read by the club's name
+   * alone, both were "heat": the game between them went to nobody, and so did every other team's
+   * games with either.
+   */
+  it("tells two teams apart by the name as written, a bracketed coach's name included", () => {
+    const games = orgGames([
+      pulled("E", "Heat (Ealey)", [
+        played("Wolves", "2026-09-12", "home", [5, 3]),
+        played("Heat (Smith)", "2026-09-19", "away", [2, 6]),
+      ]),
+      pulled("S", "Heat (Smith)", [
+        played("Heat (Ealey)", "2026-09-19", "home", [6, 2]),
+        played("Wolves", "2026-09-26", "home", [1, 0]),
+      ]),
+      pulled("W", "Wolves", [
+        played("Heat (Ealey)", "2026-09-12", "away", [3, 5]),
+        played("Heat (Smith)", "2026-09-26", "away", [0, 1]),
+      ]),
+    ]);
+    expect(games.map((game) => [game.date, game.teamAId, game.teamBId])).toEqual([
+      ["2026-09-12", "W", "E"],
+      ["2026-09-19", "E", "S"],
+      ["2026-09-26", "W", "S"],
+    ]);
+    // A schedule that names only "Heat" still names neither.
+    const loose = orgGames([
+      pulled("E", "Heat (Ealey)", []),
+      pulled("S", "Heat (Smith)", []),
+      pulled("W", "Wolves", [played("Heat", "2026-09-12", "away", [3, 5])]),
+    ]);
+    expect(loose).toEqual([expect.objectContaining({ teamAId: "W", teamBId: "outside:heat" })]);
+  });
+
   it("marks a league game likely a tournament's where a side played somebody else that day", () => {
     const draft = orgDraft(
       [

@@ -152,7 +152,14 @@ export const buildBracketProjection = ({
 
       const matchup =
         top.team && bottom.team ? { id, date: "", away: bottom.team.id, home: top.team.id } : null;
-      const prediction = matchup ? predictGame(matchup, entrants, settings) : null;
+      /*
+       * Read against the whole league, as the Schedule and the title odds read the same game. The
+       * forecast scales its score by the league's runs a game, which it works out from the teams
+       * it is handed: handed the bracket's entrants alone, a Gold game was scored at the Gold
+       * four's rate and a Silver game at the Silver four's, so one semifinal read 3-8 on its card
+       * and 5-10 on the Schedule, and a Silver one 7-13 against 5-10.
+       */
+      const prediction = matchup ? predictGame(matchup, teams, settings) : null;
       const actualWinnerId =
         top.team && bottom.team ? winnerFromFinalScore(log, top.team.id, bottom.team.id) : null;
       const byeWinnerId =

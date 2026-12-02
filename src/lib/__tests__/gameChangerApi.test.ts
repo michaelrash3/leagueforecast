@@ -867,6 +867,39 @@ describe("normalizeGcGames", () => {
     ]);
   });
 
+  /*
+   * The score so far is not the result. A row GameChanger calls in progress, or still to come,
+   * was read with its score, filed as a final and rated; the pull runs through the day's games.
+   */
+  it("takes no score from a game still being played or yet to be", () => {
+    const row = (id: string, game_status: string | undefined) => ({
+      id,
+      opponent_team: { name: "River City Raptors 11U" },
+      start_ts: "2026-11-30T18:00:00.000Z",
+      timezone: "America/New_York",
+      score: { team: 3, opponent_team: 1 },
+      ...(game_status ? { game_status } : {}),
+    });
+    const read = normalizeGcGames([
+      row("live", "in_progress"),
+      row("live2", "Live"),
+      row("ahead", "scheduled"),
+      row("done", "completed"),
+      row("bare", undefined),
+      row("odd", "suspended"),
+    ]).map((game) => [game.id, game.status, game.teamScore, game.opponentScore]);
+    expect(read).toEqual([
+      ["live", "in_progress", undefined, undefined],
+      ["live2", "in_progress", undefined, undefined],
+      ["ahead", "scheduled", undefined, undefined],
+      ["done", "completed", 3, 1],
+      // No status and two numbers is a played game, as it always was.
+      ["bare", "completed", 3, 1],
+      // A word this does not know keeps its score: see `normalizeGcGame`.
+      ["odd", "unknown", 3, 1],
+    ]);
+  });
+
   it("accepts the list wrapped in an object and skips unreadable entries", () => {
     const wrapped = normalizeGcGames({ games: [gamesFixture[0], null, { id: "x" }, "junk", 7] });
     expect(wrapped).toHaveLength(1);

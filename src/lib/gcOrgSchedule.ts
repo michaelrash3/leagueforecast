@@ -7,7 +7,7 @@ import {
 } from "./gameChangerApi";
 import { draftStart, type StartDraft, type StartPage } from "./leagueStart";
 import { squadYearFromName } from "./seasonNames";
-import { teamNameKey } from "./teamRankings/names";
+import { pasteNameKey, teamNameKey } from "./teamRankings/names";
 import type { ScoutGame } from "./teamRankings/types";
 import { segmentOn } from "./teamRankings/seasons";
 
@@ -232,7 +232,7 @@ const scoreOf = (game: GcGame): { own: number; theirs: number } | undefined =>
  * drafts them as it drafts a Team Rankings page's (`draftStart`).
  *
  * A game's opponent is one of the pulled teams where its name is that team's and no other pulled
- * team's (`teamNameKey`). A game against anybody else is kept too, against that opponent's
+ * team's: as written, else by the club's name alone (`opponentOf`). A game against anybody else is kept too, against that opponent's
  * name, only so that a team seen playing somebody else that day marks its league game there as
  * likely a tournament's (`tournamentReason`); a start leaves it out of the league.
  *
@@ -245,15 +245,29 @@ const scoreOf = (game: GcGame): { own: number; theirs: number } | undefined =>
  */
 export const orgGames = (pulled: readonly PulledOrgTeam[]): ScoutGame[] => {
   const ids = new Set(pulled.map((team) => team.teamId));
-  const byName = new Map<string, string | null>();
-  pulled.forEach(({ teamId, schedule }) => {
-    const key = teamNameKey(schedule.profile.name);
-    if (!key) return;
-    const known = byName.get(key);
-    byName.set(key, known === undefined || known === teamId ? teamId : null);
-  });
+  /** The one pulled team under each key of its name, or null where two share it. */
+  const teamsBy = (keyOf: (name: string) => string) => {
+    const byKey = new Map<string, string | null>();
+    pulled.forEach(({ teamId, schedule }) => {
+      const key = keyOf(schedule.profile.name);
+      if (!key) return;
+      const known = byKey.get(key);
+      byKey.set(key, known === undefined || known === teamId ? teamId : null);
+    });
+    return byKey;
+  };
+  /*
+   * By the name as written first (`pasteNameKey`), then by the club's (`teamNameKey`), which drops
+   * a bracketed coach's name and an age. One league has "Heat (Ealey)" and "Heat (Smith)" as two
+   * of its teams, and by the club's key alone both are "heat": the game between them was against
+   * nobody, every other team's games with either went outside the league, and each league game
+   * that was left read as a tournament's because its sides had "played somebody else that day".
+   */
+  const written = teamsBy(pasteNameKey);
+  const byClub = teamsBy(teamNameKey);
   const opponentOf = (game: GcGame, from: string): string | undefined => {
-    const named = byName.get(teamNameKey(game.opponentName));
+    const named =
+      written.get(pasteNameKey(game.opponentName)) ?? byClub.get(teamNameKey(game.opponentName));
     return named && named !== from ? named : undefined;
   };
 

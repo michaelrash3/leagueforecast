@@ -204,6 +204,58 @@ describe("planLeagueScoreFill", () => {
     ]);
   });
 
+  /*
+   * A result already typed in belongs to the game it was typed into. Read in order regardless,
+   * the scorer's first game, put in the schedule's second row, was offered to the first row as
+   * well, and the row holding it was offered the second game as an overwrite nobody ticks: filled
+   * as offered, both rows held the first game and the second was never recorded.
+   */
+  it("gives a doubleheader's result to the game that already holds it, whichever row that is", () => {
+    const logs: Record<string, GameLog> = {
+      g2: { ...blankLog(), awayRuns: "7", homeRuns: "3", isFinal: true },
+    };
+    const scored = input({
+      matchups: [matchup("g1", "5/1", "ACES", "BEAR"), matchup("g2", "5/1", "ACES", "BEAR")],
+      scoutGames: [
+        scoutGame("s1", "S-ACES", "S-BEAR", 7, 3, "2026-05-01", {
+          startTs: "2026-05-01T19:00:00.000Z",
+        }),
+        scoutGame("s2", "S-ACES", "S-BEAR", 2, 6, "2026-05-01", {
+          startTs: "2026-05-01T22:00:00.000Z",
+        }),
+      ],
+      logs,
+    });
+    const plan = planLeagueScoreFill(scored);
+    expect(plan.rows.map((row) => [row.matchupId, row.action, row.awayRuns, row.homeRuns])).toEqual(
+      [
+        ["g1", "fill", 2, 6],
+        ["g2", "unchanged", 7, 3],
+      ]
+    );
+    expect(defaultFillSelection(plan)).toEqual(["g1"]);
+  });
+
+  it("still pairs in order where the two games hold nothing, or hold neither result", () => {
+    const logs: Record<string, GameLog> = {
+      g1: { ...blankLog(), awayRuns: "9", homeRuns: "9" },
+    };
+    const plan = planLeagueScoreFill(
+      input({
+        matchups: [matchup("g1", "5/1", "ACES", "BEAR"), matchup("g2", "5/1", "ACES", "BEAR")],
+        scoutGames: [
+          scoutGame("s1", "S-ACES", "S-BEAR", 7, 3, "2026-05-01"),
+          scoutGame("s2", "S-ACES", "S-BEAR", 2, 6, "2026-05-01"),
+        ],
+        logs,
+      })
+    );
+    expect(plan.rows.map((row) => [row.matchupId, row.awayRuns, row.homeRuns])).toEqual([
+      ["g1", 7, 3],
+      ["g2", 2, 6],
+    ]);
+  });
+
   it("refuses to guess when a pairing's counts do not line up", () => {
     const plan = planLeagueScoreFill(
       input({
