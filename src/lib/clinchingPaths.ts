@@ -1,6 +1,7 @@
 import { displayName } from "./format";
 import { eliminationNumberForGold, magicForGold, withOwedGames } from "./magic";
 import { standingsPoints } from "./sim";
+import { formatGoldPct } from "./standingsView";
 import { inPlayingOrder } from "./stillToCome";
 import type { Matchup, Settings, SwingGame, TeamWithProjection } from "./types";
 
@@ -19,6 +20,8 @@ export type ClinchingPathNote = {
   seed: number;
   projectedSeed: number;
   goldPct: number;
+  /** The odds as Standings writes them (`formatGoldPct`): "<1%", "99%+", else the whole percent. */
+  goldPctLabel: string;
   status: TeamWithProjection["goldStatus"];
   priority: number;
   notes: string[];
@@ -217,6 +220,7 @@ export const clinchingPathForTeam = ({
     seed,
     projectedSeed,
     goldPct,
+    goldPctLabel: formatGoldPct({ ...team, goldStatus: effectiveStatus }),
     status: effectiveStatus,
     priority: statusWeight + cutLineWeight + projectionWeight + oddsWeight,
     notes: uniqueNotes,

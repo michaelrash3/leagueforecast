@@ -47,7 +47,7 @@ export function ClinchingPathsPanel({
                   {path.teamName}
                 </button>
                 <div className="shrink-0 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
-                  #{path.seed} now · #{path.projectedSeed} proj · {path.goldPct}%
+                  #{path.seed} now · #{path.projectedSeed} proj · {path.goldPctLabel}
                 </div>
               </div>
               <ul className="space-y-2">
