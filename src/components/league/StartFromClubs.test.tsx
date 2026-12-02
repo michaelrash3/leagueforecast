@@ -352,6 +352,7 @@ describe("the empty season's ways to start", () => {
     render(
       <EmptyState
         importCSV={() => undefined}
+        importBackup={() => undefined}
         saveTeamList={() => undefined}
         downloadRoundRobinCSV={() => undefined}
         seasonBuilderText=""

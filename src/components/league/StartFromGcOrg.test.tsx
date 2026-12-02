@@ -321,6 +321,7 @@ describe("a season from a GameChanger organization", () => {
     render(
       <EmptyState
         importCSV={() => undefined}
+        importBackup={() => undefined}
         saveTeamList={() => undefined}
         downloadRoundRobinCSV={() => undefined}
         seasonBuilderText=""

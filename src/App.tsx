@@ -1912,6 +1912,7 @@ export default function App() {
                   {teams.length === 0 ? (
                     <EmptyState
                       importCSV={importCSV}
+                      importBackup={importBackup}
                       saveTeamList={() => {
                         if (saveTeamList(builderTeamNames(seasonBuilderText))) {
                           setSeasonBuilderText("");
