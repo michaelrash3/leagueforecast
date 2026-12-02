@@ -28,6 +28,34 @@ describe("parseScheduleCsvImport", () => {
     expect(parseScheduleCsvImport(without, new Date(2026, 5, 1)).markedFinal).toEqual([]);
   });
 
+  /*
+   * A nil-nil is read as a result only once its day has passed, since an export writes 0-0 against
+   * every game not yet played. A row the file marks final is past that question: the date rule
+   * still had the last word, so a real 0-0 final came back as not played wherever its bare "M/D"
+   * could not be placed in a year, or was today's.
+   */
+  it("keeps a nil-nil the file marks final, whatever its date can say", () => {
+    const file = [
+      `${baseHeader},Final`,
+      // No year to place it in, as the app's own export writes a date.
+      "g1,4/5,Aces,6,0,0,,Bruins,0,0,,yes",
+      // Today's.
+      "g2,2026-06-01,Aces,6,0,0,,Bruins,0,0,,yes",
+      // Not marked: still the placeholder it looks like.
+      "g3,4/6,Aces,6,0,0,,Bruins,0,0,,",
+      // Marked, with one score missing: nothing to call a result.
+      "g4,4/7,Aces,6,0,,,Bruins,,,,yes",
+    ].join("\n");
+    const read = parseScheduleCsvImport(file, new Date(2026, 5, 1));
+    expect(read.markedFinal).toEqual(["g1", "g2"]);
+    expect(Object.entries(read.logs).map(([id, log]) => [id, log.isFinal])).toEqual([
+      ["g1", true],
+      ["g2", true],
+      ["g3", false],
+      ["g4", false],
+    ]);
+  });
+
   it("imports score-only finals instead of requiring strikeout columns", () => {
     const csv = [
       baseHeader,
