@@ -41,8 +41,10 @@ describe("Settings' numbers as they are typed", () => {
     await user.click(await screen.findByRole("tab", { name: "Settings" }));
 
     const cutoff = await screen.findByLabelText("Gold Cutoff");
+    // What the field shows once it is left: the setting as it is held.
     const typed = (field: HTMLElement, value: string) => {
       fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
       return (field as HTMLInputElement).value;
     };
     expect(typed(cutoff, "0")).toBe("1");
@@ -69,5 +71,34 @@ describe("Settings' numbers as they are typed", () => {
         tiePoints: 0.5,
       })
     );
+  });
+
+  /*
+   * The ordinary way to change a number: clear the field, type the new one. Held to its range on
+   * every keystroke, the cleared field read as 0 and went up to 1 at once, so typing 2 made "12",
+   * which a four-team league holds down to 4: the wrong cutoff, with nothing to say so. (Codex on
+   * #547.)
+   */
+  it("can be cleared and typed again, the setting waiting for a number", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("tab", { name: "Settings" }));
+    const cutoff = (await screen.findByLabelText("Gold Cutoff")) as HTMLInputElement;
+    const before = loadSettings().goldCutoff;
+
+    await user.clear(cutoff);
+    // Empty while it is being typed in, and the setting is where it was.
+    expect(cutoff.value).toBe("");
+    expect(loadSettings().goldCutoff).toBe(before);
+
+    await user.type(cutoff, "2");
+    expect(cutoff.value).toBe("2");
+    await waitFor(() => expect(loadSettings().goldCutoff).toBe(2));
+
+    // Left empty, the field shows the setting again.
+    await user.clear(cutoff);
+    await user.tab();
+    expect(cutoff.value).toBe("2");
+    expect(loadSettings().goldCutoff).toBe(2);
   });
 });

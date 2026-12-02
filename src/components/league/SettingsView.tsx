@@ -34,6 +34,58 @@ const TIEBREAKER_FACTORS: TiebreakerFactor[] = [
 ];
 type TiebreakerSelectValue = TiebreakerFactor | "none";
 
+const SETTING_NUMBER_CLASS =
+  "mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 font-bold text-slate-950 outline-hidden focus:border-slate-950 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-white";
+
+/**
+ * One of Settings' numbers. What is typed is kept as typed while the field has focus, and the
+ * setting takes it, held to its range, whenever it reads as a number; leaving the field shows the
+ * setting as it is held.
+ *
+ * Holding the field itself to the range on every keystroke broke the ordinary way of changing a
+ * number: cleared, an empty field read as 0 and was put up to the least allowed at once, so
+ * clearing a Gold Cutoff and typing 2 made "12", which a four-team league holds down to 4. An
+ * empty field, or a lone minus sign, now changes nothing until a number follows.
+ */
+function SettingNumber({
+  id,
+  setting,
+  step,
+  value,
+  limit,
+  onCommit,
+}: {
+  id: string;
+  /** The setting's name, where something outside the page finds its field by it. */
+  setting?: string;
+  step?: string;
+  value: number;
+  limit: { min: number; max: number; whole: boolean };
+  onCommit: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      id={id}
+      data-setting={setting}
+      type="number"
+      step={step}
+      min={limit.min}
+      max={limit.max}
+      value={draft ?? value}
+      onChange={(event) => {
+        const text = event.target.value;
+        setDraft(text);
+        if (text.trim() === "") return;
+        const typed = Number(text);
+        if (Number.isFinite(typed)) onCommit(settingWithin(typed, limit, value));
+      }}
+      onBlur={() => setDraft(null)}
+      className={SETTING_NUMBER_CLASS}
+    />
+  );
+}
+
 export function SettingsView({
   settings,
   setSettings,
@@ -161,28 +213,16 @@ export function SettingsView({
                 <span className="text-sm font-bold text-slate-700 dark:text-slate-200">
                   Gold Cutoff
                 </span>
-                <input
+                <SettingNumber
                   id={cutoffId}
-                  data-setting="goldCutoff"
-                  type="number"
-                  min={1}
-                  max={Math.max(1, teamsCount)}
+                  setting="goldCutoff"
                   value={settings.goldCutoff}
-                  onChange={(event) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      // Held to the league's teams as well as the setting's own range.
-                      goldCutoff: settingWithin(
-                        Number(event.target.value),
-                        {
-                          ...SETTING_LIMITS.goldCutoff,
-                          max: Math.min(SETTING_LIMITS.goldCutoff.max, Math.max(1, teamsCount)),
-                        },
-                        prev.goldCutoff
-                      ),
-                    }))
-                  }
-                  className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 font-bold text-slate-950 outline-hidden focus:border-slate-950 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-white"
+                  // Held to the league's teams as well as the setting's own range.
+                  limit={{
+                    ...SETTING_LIMITS.goldCutoff,
+                    max: Math.min(SETTING_LIMITS.goldCutoff.max, Math.max(1, teamsCount)),
+                  }}
+                  onCommit={(goldCutoff) => setSettings((prev) => ({ ...prev, goldCutoff }))}
                 />
               </label>
             )}
@@ -190,72 +230,38 @@ export function SettingsView({
               <span className="text-sm font-bold text-slate-700 dark:text-slate-200">
                 Win Points
               </span>
-              <input
+              <SettingNumber
                 id={winId}
-                type="number"
                 step="0.5"
-                min={SETTING_LIMITS.winPoints.min}
-                max={SETTING_LIMITS.winPoints.max}
                 value={settings.winPoints}
-                onChange={(event) =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    winPoints: settingWithin(
-                      Number(event.target.value),
-                      SETTING_LIMITS.winPoints,
-                      prev.winPoints
-                    ),
-                  }))
-                }
-                className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 font-bold text-slate-950 outline-hidden focus:border-slate-950 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-white"
+                limit={SETTING_LIMITS.winPoints}
+                onCommit={(winPoints) => setSettings((prev) => ({ ...prev, winPoints }))}
               />
             </label>
             <label htmlFor={tieId} className="block">
               <span className="text-sm font-bold text-slate-700 dark:text-slate-200">
                 Tie Points
               </span>
-              <input
+              <SettingNumber
                 id={tieId}
-                type="number"
                 step="0.5"
-                min={SETTING_LIMITS.tiePoints.min}
-                max={SETTING_LIMITS.tiePoints.max}
                 value={settings.tiePoints}
-                onChange={(event) =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    tiePoints: settingWithin(
-                      Number(event.target.value),
-                      SETTING_LIMITS.tiePoints,
-                      prev.tiePoints
-                    ),
-                  }))
-                }
-                className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 font-bold text-slate-950 outline-hidden focus:border-slate-950 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-white"
+                limit={SETTING_LIMITS.tiePoints}
+                onCommit={(tiePoints) => setSettings((prev) => ({ ...prev, tiePoints }))}
               />
             </label>
             <label htmlFor={regularSeasonGamesId} className="block">
               <span className="text-sm font-bold text-slate-700 dark:text-slate-200">
                 Regular Season Games / Team
               </span>
-              <input
+              <SettingNumber
                 id={regularSeasonGamesId}
-                data-setting="regularSeasonGamesPerTeam"
-                type="number"
-                min={SETTING_LIMITS.regularSeasonGamesPerTeam.min}
-                max={SETTING_LIMITS.regularSeasonGamesPerTeam.max}
+                setting="regularSeasonGamesPerTeam"
                 value={settings.regularSeasonGamesPerTeam}
-                onChange={(event) =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    regularSeasonGamesPerTeam: settingWithin(
-                      Number(event.target.value),
-                      SETTING_LIMITS.regularSeasonGamesPerTeam,
-                      prev.regularSeasonGamesPerTeam
-                    ),
-                  }))
+                limit={SETTING_LIMITS.regularSeasonGamesPerTeam}
+                onCommit={(regularSeasonGamesPerTeam) =>
+                  setSettings((prev) => ({ ...prev, regularSeasonGamesPerTeam }))
                 }
-                className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 font-bold text-slate-950 outline-hidden focus:border-slate-950 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-white"
               />
             </label>
 
