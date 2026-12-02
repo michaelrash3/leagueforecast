@@ -841,8 +841,42 @@ export const planLeagueScoreFill = ({
       return;
     }
 
-    leagueGames.forEach((matchup, index) => {
-      const result = results[index]!;
+    /*
+     * In order, but for a game that already holds one of the day's results: that result is its,
+     * whichever row of the schedule it was typed into. A scorer who put the first game played
+     * into the schedule's second row had the pair read in order all the same: the row with nothing
+     * in it was offered the first result, which is the one already there, and the row holding it
+     * was offered the second as an overwrite, left unticked. Filled as offered, both rows held the
+     * first game and the second was never recorded.
+     */
+    const resultOf = new Map<string, ScoutGame>();
+    const taken = new Set<ScoutGame>();
+    if (leagueGames.length > 1) {
+      leagueGames.forEach((matchup) => {
+        const log = logs[matchup.id];
+        if (!hasRecordedRuns(log)) return;
+        const held = results.find((result) => {
+          if (taken.has(result)) return false;
+          const fit = align(result, matchup);
+          if (!fit) return false;
+          return ("either" in fit ? fit.either : [fit]).some(
+            (way) =>
+              holdsRuns(log, way) ||
+              (way.alternative !== undefined && holdsRuns(log, way.alternative))
+          );
+        });
+        if (!held) return;
+        taken.add(held);
+        resultOf.set(matchup.id, held);
+      });
+    }
+    const inOrder = results.filter((result) => !taken.has(result));
+    leagueGames.forEach((matchup) => {
+      const result = resultOf.get(matchup.id) ?? inOrder.shift();
+      if (!result) {
+        leftovers.push(matchup);
+        return;
+      }
       const fit = align(result, matchup);
       if (!fit) {
         leftovers.push(matchup);
