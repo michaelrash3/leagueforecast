@@ -27,6 +27,18 @@ describe("dates as day numbers", () => {
     expect(decodeDate(encodeDate("2028-02-29"))).toBe("2028-02-29");
   });
 
+  /*
+   * A day the calendar lacks was not refused but carried over, 30 February to 2 March, and stored
+   * as that day: the date changed on the first save, where what cannot be read is kept as text.
+   */
+  it("will not turn a day the calendar lacks into another day", () => {
+    for (const date of ["2026-02-30", "2026-11-31", "2026-13-01", "2026-00-10", "2027-02-29"]) {
+      expect(encodeDate(date)).toBeNull();
+    }
+    // A year the constructor would read as the 1900s.
+    expect(encodeDate("0026-09-12")).toBeNull();
+  });
+
   it("will not turn text into a day number", () => {
     expect(encodeDate(undefined)).toBeNull();
     expect(encodeDate("")).toBeNull();
