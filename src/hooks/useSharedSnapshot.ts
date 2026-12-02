@@ -71,10 +71,20 @@ export function useSharedSnapshot({
     // version is in, and a link loaded then would be refused, and lost.
     if (!sharedSnapshot || sharedHandledRef.current || !leagueEditable) return;
     sharedHandledRef.current = true;
+    /*
+     * What loading it costs is said only where it costs something. A parent sent a link opens it
+     * in a browser with no season in it, and was asked "Replace your current local data?" all the
+     * same, which reads as a warning about data they do not have.
+     */
+    const here = seasonStore.get().season;
+    const empty = here.teams.length === 0 && here.matchups.length === 0;
+    const found = `${sharedSnapshot.teams.length} teams · ${sharedSnapshot.matchups.length} games found in this link.`;
     requestConfirmation({
-      title: "Load shared season snapshot?",
-      message: `${sharedSnapshot.teams.length} teams · ${sharedSnapshot.matchups.length} games found in this URL.\n\nReplace your current local data? Cancel keeps your data; the URL snapshot will still be cleared.`,
-      confirmLabel: "Load snapshot",
+      title: empty ? "Open this shared season?" : "Load shared season snapshot?",
+      message: empty
+        ? `${found}\n\nThere is no season in this browser yet, so nothing is replaced.`
+        : `${found}\n\nIt replaces the season open in this browser, with an Undo. Cancel keeps yours; the link is cleared from the address either way.`,
+      confirmLabel: empty ? "Open it" : "Load snapshot",
     }).then((ok) => {
       const why = ok ? seasonStore.locked() : null;
       if (why) {
