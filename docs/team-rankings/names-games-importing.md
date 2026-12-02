@@ -18,6 +18,12 @@ corrected. **Renaming onto a name that already exists merges the two** — which
 how a game logged against "TBD", or a club typed two ways, reaches the team it
 belongs to.
 
+Where several clubs hold the name, as "Tigers" does across a country, the one
+folded into is the one the renamed team shares a page with (`namesakeToFoldInto`),
+a pulled club before a stand-in; it was the first of the name in the roster,
+whichever that was, and a 10U Ohio game went to a 12U Texas club. The question
+that asks before a merge names the club's state.
+
 The team that already held the name is the one that stays. Where that is a stand-in
 and the one renamed is a pulled club, the club's GameChanger id and schedule go to
 it, and with them it stops being a stand-in: the marks of a team known only by a

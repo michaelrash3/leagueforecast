@@ -1165,9 +1165,11 @@ export function TeamRankingsView({
       const moved = everyGame.filter(
         (game) => game.teamAId === teamId || game.teamBId === teamId
       ).length;
+      // Which club of the name, where it has a state: a name is not one club across the country.
+      const into = `${preview.mergedInto.name}${preview.mergedInto.state ? ` (${preview.mergedInto.state})` : ""}`;
       const confirmed = await requestConfirmation({
-        title: `Merge into ${preview.mergedInto.name}?`,
-        message: `${moved} game${moved === 1 ? "" : "s"} will move to ${preview.mergedInto.name}, and this team will be removed.${
+        title: `Merge into ${into}?`,
+        message: `${moved} game${moved === 1 ? "" : "s"} will move to ${into}, and this team will be removed.${
           preview.droppedGames > 0
             ? `\n\n${preview.droppedGames} game${preview.droppedGames === 1 ? " is" : "s are"} between these two teams and will be dropped — a team cannot play itself.`
             : ""

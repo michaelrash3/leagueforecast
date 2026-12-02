@@ -4202,6 +4202,56 @@ export const filedTeamIds = (games: readonly ScoutGame[]): Set<string> => {
 };
 
 /**
+ * The club a team renamed to `key` is folded into: the one already under that name, and where
+ * several are, the one this team shares a page with.
+ *
+ * A name is not one club on a nationwide roster, where a stored name has its age taken off: there
+ * is a Tigers in Texas at 12U and a Tigers in Ohio at 10U. The first of them in the roster was
+ * taken, whichever it was, so a stand-in "Tigres" holding one 10U Ohio game, renamed to "Tigers"
+ * with the Ohio 10U club on the very page, was folded into the Texas 12U club: the game counted
+ * for a club that never played it, and moved that club's rating and its opponents'. So among
+ * namesakes the one playing on the most pages this team plays on is taken, a pulled club before a
+ * stand-in where they tie; and only where none shares a page is it the first, as it was.
+ */
+const namesakeToFoldInto = (
+  teamId: string,
+  key: string,
+  teams: readonly ScoutTeam[],
+  games: readonly ScoutGame[]
+): ScoutTeam | undefined => {
+  const namesakes = teams.filter((team) => team.id !== teamId && teamNameKey(team.name) === key);
+  if (namesakes.length <= 1) return namesakes[0];
+  const wanted = new Set([teamId, ...namesakes.map((team) => team.id)]);
+  const pages = new Map<string, Set<string>>();
+  const onPage = (id: string, page: string | undefined) => {
+    if (!page || !wanted.has(id)) return;
+    const held = pages.get(id) ?? new Set<string>();
+    held.add(page);
+    pages.set(id, held);
+  };
+  games.forEach((game) => {
+    onPage(game.teamAId, game.ageGroupId);
+    onPage(game.teamBId, game.ageGroupId);
+  });
+  teams.forEach((team) => team.gcTeams?.forEach((link) => onPage(team.id, link.ageGroupId)));
+  const own = pages.get(teamId) ?? new Set<string>();
+  const shared = (team: ScoutTeam) =>
+    [...(pages.get(team.id) ?? [])].filter((page) => own.has(page)).length;
+  let best: ScoutTeam | undefined;
+  let bestShared = 0;
+  namesakes.forEach((team) => {
+    const count = shared(team);
+    const pulledOverStandIn =
+      count === bestShared && Boolean(team.gcTeams?.length) && !best?.gcTeams?.length;
+    if (count > bestShared || (count > 0 && pulledOverStandIn)) {
+      best = team;
+      bestShared = count;
+    }
+  });
+  return best ?? namesakes[0];
+};
+
+/**
  * Renames a team, merging it into an existing one when the new name is already taken.
  *
  * The merge is the point. A schedule that listed an opponent as "TBD", or a name typed two ways,
@@ -4228,7 +4278,7 @@ export const renameScoutTeam = (
   if (!display) return { teams, games, mergedInto: null, droppedGames: 0, collapsedGames: 0 };
 
   const key = teamNameKey(display);
-  const target = teams.find((team) => team.id !== teamId && teamNameKey(team.name) === key);
+  const target = namesakeToFoldInto(teamId, key, teams, games);
 
   if (!target) {
     return {
