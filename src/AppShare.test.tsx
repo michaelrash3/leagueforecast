@@ -44,7 +44,9 @@ describe("the skip link", () => {
     vi.unstubAllGlobals();
   });
 
-  it("is the first thing a Tab reaches, and points at a main that can hold focus", async () => {
+  // The target was the main element itself while that was also the tab's panel; the panel is now
+  // an element of its own inside main (`AppLandmark.test.tsx`), and is what the link lands on.
+  it("is the first thing a Tab reaches, and points into main at something that can hold focus", async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -53,11 +55,11 @@ describe("the skip link", () => {
     expect(link).toHaveFocus();
 
     const target = document.querySelector(String(link.getAttribute("href")));
-    expect(target?.tagName).toBe("MAIN");
+    expect(target?.closest("main")).not.toBeNull();
     expect(target).toHaveAttribute("tabindex", "-1");
   });
 
-  it("follows the open tab, since the league main is the tab panel", async () => {
+  it("follows the open tab, to that tab's panel inside main", async () => {
     const user = userEvent.setup();
     render(<App />);
 
@@ -66,7 +68,9 @@ describe("the skip link", () => {
 
     const link = screen.getByRole("link", { name: "Skip to main content" });
     expect(link).toHaveAttribute("href", "#panel-standings");
-    expect(document.querySelector("#panel-standings")?.tagName).toBe("MAIN");
+    const panel = document.querySelector("#panel-standings");
+    expect(panel).toHaveAttribute("role", "tabpanel");
+    expect(panel?.parentElement?.tagName).toBe("MAIN");
   });
 });
 
