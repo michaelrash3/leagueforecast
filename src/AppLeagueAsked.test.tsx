@@ -322,7 +322,7 @@ describe("League Standings asking the server what Team Rankings has", () => {
       "schedule.csv",
       { type: "text/csv" }
     );
-    const scored = /1 imported scored game will load into the Scoreboard/;
+    const scored = /1 scored game will load into the Schedule as pending/;
     const importing = async () => {
       fireEvent.click(await screen.findByRole("tab", { name: "Settings" }));
       fireEvent.change(screen.getByLabelText("Import schedule CSV"), {

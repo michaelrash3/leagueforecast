@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseScheduleCsvImport } from "../scheduleCsvImport";
 import { buildScheduleCsv, scheduleCsvFilename } from "../scheduleCsvExport";
 import { CSV_SECTIONS, csvSectionMarker } from "../csv";
 import { blankLog } from "../util";
@@ -40,12 +41,13 @@ describe("the schedule CSV", () => {
     const [header, row] = lines(csv);
 
     expect(header).toBe(
-      "Game ID,Date,Away Team,Innings,Away Runs,Away Hits,Away E,Away BB,Home Team,Home Runs,Home Hits,Home E,Home BB"
+      "Game ID,Date,Away Team,Innings,Away Runs,Away Hits,Away E,Away BB,Home Team,Home Runs,Home Hits,Home E,Home BB,Final"
     );
     // Two things pinned here that a download alone would not show. The date is written the way
     // the app shows it rather than the way it is stored, and the away side's walks column carries
     // what the home side allowed, with the home column carrying the away side's.
-    expect(row).toBe('g1,5/1,Rays,6,7,9,1,3,"Blue, Jays",3,5,0,2');
+    // The last cell says whether the game is marked final here: this one is scored and is not.
+    expect(row).toBe('g1,5/1,Rays,6,7,9,1,3,"Blue, Jays",3,5,0,2,');
   });
 
   it("records strikeouts and balls in play in machine pitch", () => {
@@ -53,10 +55,38 @@ describe("the schedule CSV", () => {
     const [header, row] = lines(csv);
 
     expect(header).toBe(
-      "Game ID,Date,Away Team,Innings,Away Runs,Away Hits,Away K,Away BIP,Home Team,Home Runs,Home Hits,Home K,Home BIP"
+      "Game ID,Date,Away Team,Innings,Away Runs,Away Hits,Away K,Away BIP,Home Team,Home Runs,Home Hits,Home K,Home BIP,Final"
     );
     expect(header).not.toContain("Away E");
     expect(row).toContain("Rays");
+  });
+
+  /*
+   * An imported score is held as pending until it is checked. The file had no way to say a game
+   * had been, so the app's own export, read back, returned every final as pending and every team
+   * to 0-0. It says so now, and the reader keeps those final.
+   */
+  it("says which games are final, and reads them back as final", () => {
+    const season: Matchup[] = [
+      { id: "g1", date: "5/1", away: "a", home: "b" },
+      { id: "g2", date: "5/2", away: "b", home: "a" },
+      { id: "g3", date: "5/3", away: "a", home: "b" },
+    ];
+    const scored = {
+      g1: { ...blankLog(), awayRuns: "7", homeRuns: "3", isFinal: true },
+      // Typed, and not yet marked final.
+      g2: { ...blankLog(), awayRuns: "2", homeRuns: "2" },
+    };
+    for (const pitchMode of ["player", "machine"] as const) {
+      const csv = buildScheduleCsv({ matchups: season, logs: scored, teamsById, pitchMode });
+      const finals = lines(csv)
+        .slice(1)
+        .map((row) => row.split(",").pop());
+      expect(finals).toEqual(["yes", "", ""]);
+      const read = parseScheduleCsvImport(csv, new Date(2026, 5, 1));
+      expect(read.markedFinal).toEqual(["g1"]);
+      expect(read.matchups.map((game) => game.id)).toEqual(["g1", "g2", "g3"]);
+    }
   });
 
   it("quotes a team name containing a comma rather than splitting the row", () => {

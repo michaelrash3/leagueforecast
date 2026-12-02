@@ -5,6 +5,29 @@ const baseHeader =
   "Game ID,Date,Away Team,Innings,Away Runs,Away Hits,Away K,Home Team,Home Runs,Home Hits,Home K";
 
 describe("parseScheduleCsvImport", () => {
+  it("names the games a Final column marks, and none for a file without one", () => {
+    const withColumn = [
+      `${baseHeader},Final`,
+      "g1,2026-04-05,Aces,6,7,9,,Bruins,4,6,,yes",
+      "g2,2026-04-06,Bruins,6,3,5,,Aces,2,4,,",
+      // Marked final with nothing scored: there is no result to keep.
+      "g3,2026-04-07,Aces,6,,,,Bruins,,,,yes",
+      "g4,2026-04-08,Aces,6,1,2,,Bruins,0,1,,TRUE",
+    ].join("\n");
+    const read = parseScheduleCsvImport(withColumn, new Date(2026, 5, 1));
+    expect(read.markedFinal).toEqual(["g1", "g4"]);
+    // The score still makes each of them a final for the caller to hold or keep.
+    expect(Object.entries(read.logs).map(([id, log]) => [id, log.isFinal])).toEqual([
+      ["g1", true],
+      ["g2", true],
+      ["g3", false],
+      ["g4", true],
+    ]);
+
+    const without = [baseHeader, "g1,2026-04-05,Aces,6,7,9,,Bruins,4,6,"].join("\n");
+    expect(parseScheduleCsvImport(without, new Date(2026, 5, 1)).markedFinal).toEqual([]);
+  });
+
   it("imports score-only finals instead of requiring strikeout columns", () => {
     const csv = [
       baseHeader,
