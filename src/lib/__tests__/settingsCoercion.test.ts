@@ -63,6 +63,35 @@ describe("what a final needs, by score detail", () => {
   });
 });
 
+/*
+ * A log with no innings is a six-inning game to everything that reads one. Stored and read back it
+ * became a one-inning game, since nothing is 0 to `Number` and 0 was held up to 1.
+ */
+describe("a log's innings as it is read back", () => {
+  const log = (innings: unknown) => ({
+    game: {
+      awayRuns: "7",
+      awayHits: "",
+      awayK: "",
+      homeRuns: "4",
+      homeHits: "",
+      homeK: "",
+      innings,
+    },
+  });
+
+  it("reads none as the usual six, and keeps a number within one to ten", () => {
+    const read = (innings: unknown) => coerceLogs(log(innings), []).game?.innings;
+    expect(read("")).toBe("6");
+    expect(read("  ")).toBe("6");
+    expect(read(undefined)).toBe("6");
+    expect(read("abc")).toBe("6");
+    expect(read("7")).toBe("7");
+    expect(read("0")).toBe("1");
+    expect(read("25")).toBe("10");
+  });
+});
+
 describe("error tracking coercion", () => {
   it("keeps an explicit preference either way", () => {
     expect(coerceSettings({ trackErrors: false }).trackErrors).toBe(false);

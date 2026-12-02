@@ -6,6 +6,7 @@
  * the moment the waiting-on-an-age export became the second caller of the copy that already had
  * the part worth keeping.
  */
+import { todayIsoDay } from "./date";
 
 /**
  * Saves text as a CSV.
@@ -41,5 +42,9 @@ export const downloadJson = (name: string, value: unknown) => {
   URL.revokeObjectURL(url);
 };
 
-/** Today, as "2026-09-17", so two days' files do not overwrite each other. */
-export const fileDay = (at: Date = new Date()): string => at.toISOString().slice(0, 10);
+/**
+ * Today, as "2026-09-17", so two days' files do not overwrite each other. The reader's own day
+ * (`todayIsoDay`): read off the instant in UTC, a file saved after eight on an American evening
+ * was named for tomorrow, and the name is what a backup is picked out by.
+ */
+export const fileDay = (at: Date = new Date()): string => todayIsoDay(at);

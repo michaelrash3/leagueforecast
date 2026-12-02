@@ -247,6 +247,7 @@ export function useSeasonFiles({
           matchups: importedMatchups,
           logs: importedLogs,
           issues: importIssues,
+          markedFinal,
           /*
            * The season's own year, so a bare "M/D" in the file lands on a real day. Read from the
            * age group that claims this season — "Fall 2026" is part of squad year 2027 — which is
@@ -263,12 +264,22 @@ export function useSeasonFiles({
         const importedRankings = parseTeamRankingsCsv(raw);
 
         const warningLines = summarizeCsvImportIssues(importIssues);
-        const importedScoreCount = Object.values(importedLogs).filter(isFinal).length;
+        /*
+         * A scored game is held as pending until it is checked and marked final here, but for
+         * those the file itself marks final (its "Final" column, which this app's own export
+         * writes): they were checked where the file was made. Without that, the app's own export
+         * read back returned every final as pending and every team to 0-0.
+         */
+        const keptFinal = new Set(markedFinal);
+        const keptFinalCount = keptFinal.size;
+        const importedScoreCount = Object.entries(importedLogs).filter(
+          ([gameId, log]) => isFinal(log) && !keptFinal.has(gameId)
+        ).length;
         const logsPendingVerification = importedScoreCount
           ? Object.fromEntries(
               Object.entries(importedLogs).map(([gameId, log]) => [
                 gameId,
-                isFinal(log) ? { ...log, isFinal: false } : log,
+                isFinal(log) && !keptFinal.has(gameId) ? { ...log, isFinal: false } : log,
               ])
             )
           : importedLogs;
@@ -284,9 +295,16 @@ export function useSeasonFiles({
           (teamId) => importedTeamNameById.get(teamId) ?? displayName(teamId),
           logs
         );
-        const verificationMessage = importedScoreCount
-          ? `\n\n${importedScoreCount} imported scored game${importedScoreCount === 1 ? "" : "s"} will load into the Scoreboard as pending verification. Review each score and use Verify Final before standings or prediction work counts it.`
+        // The buttons by the names they have: it said "Verify Final", which is nowhere on the page.
+        const keptMessage = keptFinalCount
+          ? `\n\n${keptFinalCount} game${keptFinalCount === 1 ? "" : "s"} the file marks final will stay final.`
           : "";
+        const pendingNoun = `${keptFinalCount ? "other " : ""}scored game${importedScoreCount === 1 ? "" : "s"}`;
+        const verificationMessage = `${keptMessage}${
+          importedScoreCount
+            ? `\n\n${importedScoreCount} ${pendingNoun} will load into the Schedule as pending. Check each score and press Mark final, or mark them together from Data Quality, before standings or the forecast count them.`
+            : ""
+        }`;
         const confirmed = await requestConfirmation({
           title: "Import schedule CSV?",
           message: `${formatSeasonImportPreview(preview, warningLines)}${verificationMessage}

@@ -6,6 +6,7 @@ import {
   encodeSnapshot,
   readShareUiStateFromHash,
   readSharedFromHash,
+  sharedLinkUnreadable,
   type SharedSnapshot,
 } from "../share";
 import { DEFAULT_SETTINGS } from "../types";
@@ -95,6 +96,25 @@ describe("buildShareUrl + readSharedFromHash", () => {
     expect(readSharedFromHash("")).toBeNull();
     expect(readSharedFromHash("#foo=bar")).toBeNull();
     expect(readShareUiStateFromHash("#view=not-real&team=A")).toEqual({ teamId: "A" });
+  });
+
+  /*
+   * A link is a few thousand characters, and a messaging app cuts long ones short. What is left
+   * reads as no season, and so did an address with no link in it: the app could not say why it
+   * had opened empty.
+   */
+  it("tells a link that cannot be read from an address with none", () => {
+    const hash = `#${buildShareUrl("https://example.com/", snapshot).split("#")[1] ?? ""}`;
+    expect(sharedLinkUnreadable(hash)).toBe(false);
+    // Cut short, as one sent in a text message is.
+    const cut = hash.slice(0, Math.floor(hash.length / 2));
+    expect(readSharedFromHash(cut)).toBeNull();
+    expect(sharedLinkUnreadable(cut)).toBe(true);
+    expect(sharedLinkUnreadable("#s=not-a-season")).toBe(true);
+    // No link at all is not a broken one.
+    expect(sharedLinkUnreadable("")).toBe(false);
+    expect(sharedLinkUnreadable("#view=teamStats")).toBe(false);
+    expect(sharedLinkUnreadable("#s=")).toBe(false);
   });
 
   it("throws when share payload is too large", () => {

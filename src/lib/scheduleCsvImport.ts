@@ -11,6 +11,12 @@ export type ScheduleCsvImportResult = {
   matchups: Matchup[];
   logs: Record<string, GameLog>;
   issues: CsvImportIssue[];
+  /**
+   * The games the file itself marks final (its "Final" column, which the app's own export
+   * writes): scored, and said to have been checked. Every other scored game is one for the
+   * caller to hold as pending. None for a file with no such column.
+   */
+  markedFinal: string[];
 };
 
 /**
@@ -67,6 +73,9 @@ const scoreMakesFinal = (
   return placed !== undefined && placed < todayIsoDay(today);
 };
 
+/** What a "Final" cell says when it says yes. Anything else, a blank among it, says nothing. */
+const SAYS_FINAL = /^(yes|y|true|1|final)$/i;
+
 /** `today` is only ever passed by a test; the app reads the clock. */
 export const parseScheduleCsvImport = (
   raw: string,
@@ -108,6 +117,7 @@ export const parseScheduleCsvImport = (
   const homeErrorsIndex = firstIndex("Home E", "Home Errors");
   const homeBbIndex = index("Home BB");
   const homeWalksAllowedIndex = firstIndex("Home BB Allowed");
+  const finalIndex = index("Final");
 
   if (gameIdIndex < 0 || dateIndex < 0 || awayTeamIndex < 0 || homeTeamIndex < 0) {
     throw new Error("Missing required columns");
@@ -134,6 +144,7 @@ export const parseScheduleCsvImport = (
   const logs: Record<string, GameLog> = {};
   const importSuffix = Math.random().toString(36).slice(2, 8);
   const issues: CsvImportIssue[] = [];
+  const markedFinal: string[] = [];
   const seenIds = new Set<string>();
 
   rows.forEach((row, rowIndex) => {
@@ -165,13 +176,22 @@ export const parseScheduleCsvImport = (
 
     const awayRuns = awayRunsIndex >= 0 ? (row[awayRunsIndex]?.trim() ?? "") : "";
     const homeRuns = homeRunsIndex >= 0 ? (row[homeRunsIndex]?.trim() ?? "") : "";
-    const hasFinalScore = scoreMakesFinal(
-      awayRuns,
-      homeRuns,
-      row[dateIndex]?.trim() ?? "",
-      today,
-      squadYear
-    );
+    /*
+     * The file's own word for it comes first: a row its Final column marks, with both scores in,
+     * is a final. The date rule below is for a nil-nil nobody has said anything about, which a
+     * schedule export writes against every game not yet played; it had the last word here too, so
+     * a real 0-0 marked final in this app was exported with "yes" and read back as not played
+     * wherever its bare "M/D" could not be placed in a year, or fell on the day of the import.
+     * (Codex on #547.)
+     */
+    const saidFinal =
+      finalIndex >= 0 &&
+      SAYS_FINAL.test(row[finalIndex]?.trim() ?? "") &&
+      awayRuns !== "" &&
+      homeRuns !== "";
+    const hasFinalScore =
+      saidFinal ||
+      scoreMakesFinal(awayRuns, homeRuns, row[dateIndex]?.trim() ?? "", today, squadYear);
     const awayK = awayKIndex >= 0 ? (row[awayKIndex]?.trim() ?? "") : "";
     const homeK = homeKIndex >= 0 ? (row[homeKIndex]?.trim() ?? "") : "";
     const awayErrors = awayErrorsIndex >= 0 ? (row[awayErrorsIndex]?.trim() ?? "") : "";
@@ -191,6 +211,8 @@ export const parseScheduleCsvImport = (
       away,
       home,
     });
+
+    if (saidFinal) markedFinal.push(id);
 
     logs[id] = {
       innings: inningsIndex >= 0 ? row[inningsIndex]?.trim() || "6" : "6",
@@ -214,5 +236,5 @@ export const parseScheduleCsvImport = (
     if (!matchupIds.has(id)) delete logs[id];
   });
 
-  return { teams, matchups, logs, issues };
+  return { teams, matchups, logs, issues, markedFinal: markedFinal.filter((id) => logs[id]) };
 };

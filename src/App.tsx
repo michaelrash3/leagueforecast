@@ -532,8 +532,22 @@ export default function App() {
   const {
     snapshot: sharedSnapshot,
     uiState: sharedUiState,
+    unreadable: sharedLinkBroken,
     clear: clearSharedSnapshot,
   } = useUrlSnapshot();
+  /*
+   * A shared season's link that cannot be read is said, once, and taken out of the address. It is
+   * a few thousand characters and a messaging app will cut it short: what is left decodes to
+   * nothing, and the app opened on its start screen as though no link had been followed at all.
+   */
+  useEffect(() => {
+    if (!sharedLinkBroken) return;
+    showToast(
+      "That shared season link could not be read. It may have been cut short when it was sent: ask for it again, or for a backup file.",
+      { tone: "error", durationMs: 12000 }
+    );
+    clearSharedSnapshot();
+  }, [sharedLinkBroken, showToast, clearSharedSnapshot]);
   const openTeamData = useCallback((teamId: string) => {
     setSelectedTeamId(teamId);
     replaceTeamDataUrl(teamId);
@@ -1912,6 +1926,7 @@ export default function App() {
                   {teams.length === 0 ? (
                     <EmptyState
                       importCSV={importCSV}
+                      importBackup={importBackup}
                       saveTeamList={() => {
                         if (saveTeamList(builderTeamNames(seasonBuilderText))) {
                           setSeasonBuilderText("");

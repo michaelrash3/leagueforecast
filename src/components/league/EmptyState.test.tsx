@@ -14,6 +14,7 @@ function Season({
   return (
     <EmptyState
       importCSV={() => undefined}
+      importBackup={() => undefined}
       saveTeamList={() => undefined}
       downloadRoundRobinCSV={() => undefined}
       seasonBuilderText={text}
@@ -53,6 +54,36 @@ describe("reading the team-list box as a schedule", () => {
  * roster build, validation, and demo rehearsal in one place", and called the sample season "Safe
  * sandbox mode", which it is not: loaded over a season, it replaces it, with an undo.
  */
+/*
+ * Settings is where a backup is restored, and no tab shows Settings before there is a season:
+ * each shows this screen. A coach on a new phone, backup in hand, had nowhere to put it.
+ */
+describe("restoring a backup before there is a season", () => {
+  it("takes a backup file from the start screen", async () => {
+    const user = userEvent.setup();
+    const restored: string[] = [];
+    render(
+      <EmptyState
+        importCSV={() => undefined}
+        importBackup={(file) => restored.push(file.name)}
+        saveTeamList={() => undefined}
+        downloadRoundRobinCSV={() => undefined}
+        seasonBuilderText=""
+        setSeasonBuilderText={() => undefined}
+        teams={[]}
+        loadDemoSeason={() => undefined}
+        openTour={() => undefined}
+      />
+    );
+    expect(screen.getByText("Restore a backup")).toBeInTheDocument();
+    await user.upload(
+      screen.getByLabelText("Import backup JSON"),
+      new File(["{}"], "League_Forecast_Backup_2026-12-01.json", { type: "application/json" })
+    );
+    expect(restored).toEqual(["League_Forecast_Backup_2026-12-01.json"]);
+  });
+});
+
 describe("the start screen's words", () => {
   it("says what each way in is for, without the app's own jargon", () => {
     render(<Season schedulePaste={() => null} />);

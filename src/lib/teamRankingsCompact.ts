@@ -57,8 +57,23 @@ export const encodeDate = (date: string | undefined): number | null => {
   if (!date) return null;
   const match = DATE_PATTERN.exec(date);
   if (!match) return null;
-  const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const ms = Date.UTC(year, month - 1, day);
   if (Number.isNaN(ms)) return null;
+  /*
+   * Only a day the calendar has. `Date.UTC` does not refuse one it lacks, it carries it over:
+   * 30 February became 2 March, month 13 the next January, and a year under 100 the 1900s, so a
+   * date this could not read was stored as another day, where its text was meant to be kept. A
+   * game typed as 32 July would have crossed into the next squad year on its first save.
+   */
+  const read = new Date(ms);
+  if (
+    read.getUTCFullYear() !== year ||
+    read.getUTCMonth() !== month - 1 ||
+    read.getUTCDate() !== day
+  ) {
+    return null;
+  }
   return Math.round((ms - DATE_EPOCH) / MS_PER_DAY);
 };
 

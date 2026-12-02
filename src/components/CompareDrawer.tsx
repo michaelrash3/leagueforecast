@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef } from "react";
 import { dialogKeyDown, useEscape, useFocusTrap } from "../hooks/useFocusTrap";
+import { formatGoldPct } from "../lib/standingsView";
 import { displayName, recordText } from "../lib/format";
 import type { GameLog, Matchup, PitchMode, TeamWithProjection } from "../lib/types";
 import { isFinal, parseNumber } from "../lib/util";
@@ -195,8 +196,10 @@ export function CompareDrawer({
         ? [
             {
               label: "Gold Odds",
-              left: `${Math.round(left.goldPct)}%`,
-              right: `${Math.round(right.goldPct)}%`,
+              // As Standings and the Forecast write the same odds: "99%+", never a "100%" that
+              // only a clinch has earned, and "<1%" for a chance that rounds to none.
+              left: formatGoldPct(left),
+              right: formatGoldPct(right),
               better: compare(left.goldPct, right.goldPct),
             },
           ]

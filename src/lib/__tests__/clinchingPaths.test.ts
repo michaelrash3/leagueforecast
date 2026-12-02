@@ -88,6 +88,27 @@ describe("clinchingPathForTeam", () => {
     ).toContain("Eliminated");
   });
 
+  /*
+   * The chip on a path wrote the odds as a bare rounded percent, where Standings and the Forecast
+   * write "<1%" for a chance that rounds to none and "99%+" for one short of a clinch: one team
+   * read "<1%" on Standings and "1%" on its path, another "99%+" and "100%".
+   */
+  it("writes a path's odds as Standings writes them", () => {
+    const labelAt = (goldPct: number) =>
+      clinchingPathForTeam({
+        team: team({ id: "A", name: "Aces", rank: 3, goldPct }),
+        teams: [],
+        remaining: [],
+        cutoff: 2,
+        settings,
+        swings: [],
+        daysFromToday: allToday,
+      }).goldPctLabel;
+    expect(labelAt(0.6)).toBe("<1%");
+    expect(labelAt(99.7)).toBe("99%+");
+    expect(labelAt(42.4)).toBe("42%");
+  });
+
   it("highlights bubble swing games in Gold path language", () => {
     const note = clinchingPathForTeam({
       team: team({ id: "A", name: "Aces", rank: 3, projectedRank: 3, goldPct: 44 }),

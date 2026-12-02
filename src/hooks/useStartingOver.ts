@@ -1,3 +1,4 @@
+import { fileDay } from "../lib/download";
 import { type Dispatch, type SetStateAction, useMemo } from "react";
 import { deleteSquadYear } from "../lib/deleteSquadYear";
 import { lastBackupTakenAt, noteBackupTaken } from "../lib/lastBackup";
@@ -137,7 +138,8 @@ The file will be around ${formatBytes(estimate)} and will take a moment to put t
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `Team_Rankings_Backup_${savedAt.slice(0, 10)}.json`;
+    // Named for the day here, as every other download is (`fileDay`).
+    anchor.download = `Team_Rankings_Backup_${fileDay(new Date(savedAt))}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
     showToast(`Backup downloaded (${formatBytes(blob.size)}).`, { tone: "success" });

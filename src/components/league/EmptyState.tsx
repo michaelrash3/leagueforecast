@@ -10,6 +10,7 @@ import { EditLock } from "./EditLock";
 
 export function EmptyState({
   importCSV,
+  importBackup,
   saveTeamList,
   downloadRoundRobinCSV,
   seasonBuilderText,
@@ -22,6 +23,12 @@ export function EmptyState({
   schedulePaste,
 }: {
   importCSV: (file: File) => void;
+  /**
+   * A backup file restored, as Settings restores one. Settings is not reachable before there is a
+   * season, since every tab shows this screen until then: a coach on a new phone with a backup in
+   * hand had to load the demo season to find where a backup goes.
+   */
+  importBackup: (file: File) => void;
   saveTeamList: () => void;
   downloadRoundRobinCSV: () => void;
   seasonBuilderText: string;
@@ -55,7 +62,7 @@ export function EmptyState({
     {
       eyebrow: "Load",
       title: "Bring in the league file",
-      body: "Start with the official CSV when you have dates, teams, and scores already organized.",
+      body: "Start with the official CSV when you have dates, teams, and scores already organized. Moving from another browser or phone? Restore the backup you saved there.",
       meta: "Fastest path for real schedules",
       tone: "blue",
       actions: [
@@ -67,6 +74,15 @@ export function EmptyState({
             accept: ".csv,text/csv",
             ariaLabel: "Import schedule CSV",
             onChange: importCSV,
+          },
+        },
+        {
+          label: "Restore a backup",
+          edits: true,
+          file: {
+            accept: ".json,application/json",
+            ariaLabel: "Import backup JSON",
+            onChange: importBackup,
           },
         },
       ],

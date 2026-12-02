@@ -47,7 +47,12 @@ const clampStatText = (value: unknown, maxValue: number) => {
 const clampRunText = (value: unknown) => clampStatText(value, RUN_SCORE_CAP);
 const clampGameStatText = (value: unknown) => clampStatText(value, GAME_STAT_CAP);
 const clampInningsText = (value: unknown) => {
-  const numeric = Number(String(value ?? "").trim());
+  const text = String(value ?? "").trim();
+  // Nothing there is the usual six, as every reader of a log takes it (`sim.ts`, `share.ts`, the
+  // CSV). `Number("")` is 0, which is a number, and was held up to 1: a log with no innings came
+  // back as a one-inning game, and its strikeouts a game were worked out six times too high.
+  if (text === "") return "6";
+  const numeric = Number(text);
   if (!Number.isFinite(numeric)) return "6";
   return String(Math.min(10, Math.max(1, Math.round(numeric))));
 };
@@ -196,6 +201,30 @@ const coerceTiebreakerOrder = (raw: unknown, runDiffTiebreaker: boolean): Tiebre
   return isLegacyDefaultOrder ? [...DEFAULT_TIEBREAKER_ORDER] : order;
 };
 
+/**
+ * The range each of Settings' numbers is kept within, and whether it is a whole number: what a
+ * stored season is read with (`coerceSettings`) and what the Settings page holds a number to as it
+ * is typed. They were one list here and none there, so the page took a Gold Cutoff of 0 or -3 or
+ * 3.5 and showed standings worked out from it until the next load put it right, and took five
+ * million games a team, which the forecast tried to play.
+ */
+export const SETTING_LIMITS = {
+  goldCutoff: { min: 1, max: 64, whole: true },
+  regularSeasonGamesPerTeam: { min: 0, max: 200, whole: true },
+  winPoints: { min: 0, max: 10, whole: false },
+  tiePoints: { min: 0, max: 10, whole: false },
+} as const;
+
+/** A number held to a setting's range; `fallback` where it is not a number at all. */
+export const settingWithin = (
+  value: number,
+  limit: { min: number; max: number; whole: boolean },
+  fallback: number
+): number => {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(limit.max, Math.max(limit.min, limit.whole ? Math.round(value) : value));
+};
+
 export const coerceSettings = (raw: unknown): Settings => {
   if (!isRecord(raw)) return { ...DEFAULT_SETTINGS };
   const aggressionRaw = raw.modelAggression;
@@ -236,22 +265,26 @@ export const coerceSettings = (raw: unknown): Settings => {
   return {
     postseasonFormat,
     goldCutoff: isNumber(raw.goldCutoff)
-      ? Math.min(64, Math.max(1, Math.round(raw.goldCutoff)))
+      ? settingWithin(raw.goldCutoff, SETTING_LIMITS.goldCutoff, DEFAULT_SETTINGS.goldCutoff)
       : DEFAULT_SETTINGS.goldCutoff,
     seasonLabel: isString(raw.seasonLabel)
       ? raw.seasonLabel.slice(0, 80)
       : DEFAULT_SETTINGS.seasonLabel,
     regularSeasonGamesPerTeam: isNumber(raw.regularSeasonGamesPerTeam)
-      ? Math.min(200, Math.max(0, Math.round(raw.regularSeasonGamesPerTeam)))
+      ? settingWithin(
+          raw.regularSeasonGamesPerTeam,
+          SETTING_LIMITS.regularSeasonGamesPerTeam,
+          DEFAULT_SETTINGS.regularSeasonGamesPerTeam
+        )
       : DEFAULT_SETTINGS.regularSeasonGamesPerTeam,
     defaultGameInnings: isNumber(raw.defaultGameInnings)
       ? Math.min(10, Math.max(1, Math.round(raw.defaultGameInnings)))
       : DEFAULT_SETTINGS.defaultGameInnings,
     winPoints: isNumber(raw.winPoints)
-      ? Math.min(10, Math.max(0, raw.winPoints))
+      ? settingWithin(raw.winPoints, SETTING_LIMITS.winPoints, DEFAULT_SETTINGS.winPoints)
       : DEFAULT_SETTINGS.winPoints,
     tiePoints: isNumber(raw.tiePoints)
-      ? Math.min(10, Math.max(0, raw.tiePoints))
+      ? settingWithin(raw.tiePoints, SETTING_LIMITS.tiePoints, DEFAULT_SETTINGS.tiePoints)
       : DEFAULT_SETTINGS.tiePoints,
     runDiffTiebreaker,
     tiebreakerOrder: coerceTiebreakerOrder(raw.tiebreakerOrder, runDiffTiebreaker),

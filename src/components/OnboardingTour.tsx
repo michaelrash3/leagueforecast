@@ -1,5 +1,12 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
+import { dialogKeyDown, useEscape, useFocusTrap } from "../hooks/useFocusTrap";
 
+/*
+ * What each step says is what the app does now. It told a scorer to type "runs, hits, and
+ * strikeouts", where a season records the final score unless it is set to keep the box score; to
+ * "generate a blank round-robin", which is the Blank CSV button; and it named neither a backup nor
+ * GameChanger among the ways to start.
+ */
 const STEPS = [
   {
     title: "Welcome to League Forecast",
@@ -7,20 +14,29 @@ const STEPS = [
   },
   {
     title: "Create your league",
-    body: "Start from the empty screen: import a schedule CSV, generate a blank round-robin, paste a team list into the season builder, or load the demo season to explore with sample data.",
+    body: "Start from the empty screen: import a schedule CSV, restore a backup from another device, type your teams into the season builder, start from the league's clubs on GameChanger, or load the demo season to explore with sample data.",
   },
   {
     title: "Enter results and schedule future games",
-    body: "On the Schedule tab, add games and type each final's runs, hits, and strikeouts. Marking a game Final updates standings, simulated odds, and the “why projections moved” recap instantly.",
+    body: "On the Schedule tab, add games and type each final score. Marking a game Final updates standings, simulated odds, and the “why projections moved” recap instantly. A league that keeps hits and strikeouts too can turn the full box score on in Settings.",
   },
   {
     title: "Get around fast",
-    body: "Use the tabs to move between views, press ? for the keyboard shortcuts, d to toggle dark mode, and Share to send the whole season as a link.",
+    body: "Use the tabs to move between views, and Share to send the whole season as a link. On a keyboard, press ? for the shortcuts and d to toggle dark mode.",
   },
 ];
 
 export function OnboardingTour({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [step, setStep] = useState(0);
+  /*
+   * A dialog, as the app's others are: named, with focus held inside it and given back when it
+   * closes, and Escape to leave. It was a plain box over the page: a screen reader was not told it
+   * had opened, and Tab walked the page behind it, where focus had stayed.
+   */
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useFocusTrap(open, ref as React.RefObject<HTMLElement>);
+  useEscape(open, onClose);
 
   // `visible` used to mirror `open` through an effect, which meant one render
   // showing nothing before the tour appeared. `open` is the answer already, so
@@ -43,7 +59,16 @@ export function OnboardingTour({ open, onClose }: { open: boolean; onClose: () =
 
   return (
     <div className="fixed inset-0 z-60 flex items-end justify-center bg-slate-950/30 p-3 sm:items-center">
-      <div className="w-full max-w-md rounded-lg bg-white p-5 shadow-2xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={dialogKeyDown(onClose)}
+        className="w-full max-w-md rounded-lg bg-white p-5 shadow-2xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+      >
         <div className="mb-2 flex items-center justify-between gap-3 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
           <span>
             Step {step + 1} / {STEPS.length}
@@ -56,7 +81,10 @@ export function OnboardingTour({ open, onClose }: { open: boolean; onClose: () =
             Skip
           </button>
         </div>
-        <h2 className="text-lg font-black tracking-tight text-slate-950 dark:text-slate-100">
+        <h2
+          id={titleId}
+          className="text-lg font-black tracking-tight text-slate-950 dark:text-slate-100"
+        >
           {current.title}
         </h2>
         <p className="mt-2 text-sm font-semibold leading-6 text-slate-600 dark:text-slate-300">

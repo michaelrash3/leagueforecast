@@ -6,7 +6,7 @@ import {
   useSeasonFiles,
   type SeasonFilesOptions,
 } from "./useSeasonFiles";
-import { DEFAULT_SETTINGS } from "../lib/types";
+import { DEFAULT_SETTINGS, type GameLog } from "../lib/types";
 import type { LiveSeasonData } from "../lib/backup";
 import * as cloudSession from "../lib/cloud/cloudSession";
 import * as copyBackupLib from "../lib/live/copyBackup";
@@ -94,6 +94,39 @@ describe("replacing a season drops the recap of the last score", () => {
     );
     await waitFor(() => expect(calls.showToast).toHaveBeenCalled());
     expect(calls.showToast.mock.calls[0]?.[0]).toMatch(/^Imported 1 game with 1 skipped row;/);
+  });
+
+  /*
+   * A scored game from a file is held as pending until it is checked. The app's own export had no
+   * way to say a game had been, so read back it returned every final as pending and every team to
+   * 0-0. It writes a "Final" column now, and a game marked there stays final.
+   */
+  it("keeps the games the file marks final, and holds the other scored ones as pending", async () => {
+    const asked: string[] = [];
+    const { result, calls } = harness({
+      rankingsLive: false,
+      requestConfirmation: (ask) => {
+        asked.push(ask.message);
+        return Promise.resolve(true);
+      },
+    });
+    const file = [
+      "Game ID,Date,Away Team,Innings,Away Runs,Away Hits,Away K,Home Team,Home Runs,Home Hits,Home K,Final",
+      "g1,2026-04-05,Aces,6,7,9,,Bruins,4,6,,yes",
+      "g2,2026-04-12,Bruins,6,2,5,,Aces,3,4,,",
+    ].join("\n");
+    result.current.importCSV(new File([file], "schedule.csv", { type: "text/csv" }));
+    await waitFor(() => expect(calls.applySeason).toHaveBeenCalled());
+
+    const applied = calls.applySeason.mock.calls[0]?.[0] as { logs: Record<string, GameLog> };
+    expect(applied.logs.g1?.isFinal).toBe(true);
+    expect(applied.logs.g2?.isFinal).toBe(false);
+    expect(asked[0]).toContain("1 game the file marks final will stay final.");
+    expect(asked[0]).toContain("1 other scored game will load into the Schedule as pending.");
+    // By the names the buttons have.
+    expect(asked[0]).toContain("press Mark final");
+    expect(asked[0]).not.toContain("Verify Final");
+    expect(calls.showToast.mock.calls[0]?.[0]).toMatch(/1 scored game pending verification/);
   });
 
   it("on a reset, which is the path that always did", async () => {

@@ -2,7 +2,7 @@ import { csvEscape, csvSectionMarker, CSV_SECTIONS } from "./csv";
 import { formatGameDate } from "./date";
 import { calcBip } from "./teamStats";
 import type { GameLog, Matchup, PitchMode, TeamBase } from "./types";
-import { blankLog } from "./util";
+import { blankLog, isFinal } from "./util";
 
 /**
  * The schedule as a CSV document.
@@ -16,6 +16,15 @@ import { blankLog } from "./util";
  * in one mode and another in the other — which is why the header is chosen whole rather than
  * assembled from parts.
  */
+/**
+ * Whether the game is marked final here, "yes" or nothing. An imported score is held as pending
+ * until somebody checks it and marks it final, which is right for a file from anywhere: but this
+ * file had nothing to say a game had been checked already, so the app's own export, read back,
+ * returned every final as pending and every team to 0-0. A row that says so stays final
+ * (`parseScheduleCsvImport`).
+ */
+export const FINAL_HEADER = "Final";
+
 const PLAYER_PITCH_HEADERS = [
   "Game ID",
   "Date",
@@ -30,6 +39,7 @@ const PLAYER_PITCH_HEADERS = [
   "Home Hits",
   "Home E",
   "Home BB",
+  FINAL_HEADER,
 ];
 
 const MACHINE_PITCH_HEADERS = [
@@ -46,6 +56,7 @@ const MACHINE_PITCH_HEADERS = [
   "Home Hits",
   "Home K",
   "Home BIP",
+  FINAL_HEADER,
 ];
 
 const EMPTY_LOG = blankLog();
@@ -96,6 +107,7 @@ export const buildScheduleCsv = ({
             log.homeHits,
             log.homeErrors ?? "",
             log.awayWalksAllowed ?? "",
+            isFinal(log) ? "yes" : "",
           ]
         : [
             game.id,
@@ -111,6 +123,7 @@ export const buildScheduleCsv = ({
             log.homeHits,
             log.homeK,
             calcBip(log.homeHits, log.homeRuns, log.homeK, log.innings),
+            isFinal(log) ? "yes" : "",
           ];
     return values.map(csvEscape).join(",");
   });
