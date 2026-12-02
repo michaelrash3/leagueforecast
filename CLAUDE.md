@@ -54,6 +54,27 @@ Tests are two Vitest projects: `*.test.ts` run in Node, `*.test.tsx` in jsdom.
   already used by a branch or a merged pull request. A session whose branch the web harness named
   keeps that generated name rather than being renamed underneath an open pull request.
 
+## Pull requests
+
+A session merges its own pull request without asking, once the pull request is clean. Clean is all
+of these, on the commit at its head:
+
+- The gate above passed before the push, and every CI job on the pull request is green.
+- The Codex review has finished, not merely started, and reports no finding left open. It runs when
+  a pull request is opened for review, so open it ready rather than as a draft; two were merged
+  seconds after opening on 2 December 2026, before the review had ended, and were only found clean
+  afterwards.
+- A finding is checked against the code first. A real one is fixed with a test that fails without
+  the fix, answered on its thread with the commit, and resolved; then `@codex review` asks for the
+  review again, and the merge waits for that one too.
+
+Merge with a merge commit, naming the head commit the checks ran on, so that a push in between
+stops the merge. Then see the runs the merge starts on `main` through to green: a merge that
+touches `src/lib/` deploys the Firebase functions (`.github/workflows/firebase.yml`).
+
+This covers only pull requests the session opened. Dependabot's and anyone else's are left for the
+owner, as are the repository's settings, its secrets and what each workflow may reach.
+
 ## On Claude Code on the web
 
 `.claude/hooks/session-start.sh` installs dependencies. A Chromium for Playwright is preinstalled
