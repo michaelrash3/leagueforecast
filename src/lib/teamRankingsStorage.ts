@@ -395,6 +395,7 @@ export const notePoolChangedElsewhere = async (key: string): Promise<void> => {
    */
   if (key && !isPoolKey(key)) return;
   if (usingIdb && key) {
+    const writtenBefore = ownWrites.get(key) ?? 0;
     const read = await readFrom(activeIo ?? browserIo, key);
     /*
      * Taken only where it is news. A read that failed found nothing out, and its `null` used to go
@@ -405,8 +406,15 @@ export const notePoolChangedElsewhere = async (key: string): Promise<void> => {
      * read: laid over, the screen lost the edit while the store went on to take it, and the next
      * save from that screen quietly undid it. The store ends with this tab's write either way, so
      * the cache keeps it; the other tab's is heard again once it has landed.
+     *
+     * "Written since" is counted (`ownWrites`), and not only read off the queue: a write made
+     * after the read began can have left the queue and landed before the read answers, and what
+     * the read holds is then older than the store as well as the cache.
      */
-    if (read.ok && !pendingWrites.has(key) && !writing.has(key)) cache.set(key, read.value);
+    const wroteSince = (ownWrites.get(key) ?? 0) !== writtenBefore;
+    if (read.ok && !wroteSince && !pendingWrites.has(key) && !writing.has(key)) {
+      cache.set(key, read.value);
+    }
   }
   announceChange();
 };
@@ -429,9 +437,17 @@ const pendingWrites = new Map<string, unknown>();
 let flushing = false;
 /** Keys taken off the queue whose write has not yet answered: this tab's value is on its way. */
 const writing = new Set<string>();
-
-/** Whether everything queued since the last check actually landed. */
-let landed = true;
+/** How many times this tab has written each key, for telling a read that began before one. */
+const ownWrites = new Map<string, number>();
+/**
+ * Puts a write of this tab's on the queue. Taken off first where the key is already queued, so the
+ * queue is a log of writes in the order they were made (`writeValue` says why that matters).
+ */
+const queueWrite = (key: string, value: unknown): void => {
+  pendingWrites.delete(key);
+  pendingWrites.set(key, value);
+  ownWrites.set(key, (ownWrites.get(key) ?? 0) + 1);
+};
 
 /**
  * Keys whose latest write the store refused, until one lands. The cache already holds the refused
@@ -470,7 +486,6 @@ const flushWrites = async (): Promise<void> => {
           broadcast.post(key);
           continue;
         }
-        landed = false;
         refusedKeys.add(key);
         // A handler that throws must not take the rest of the batch down with it.
         try {
@@ -494,14 +509,28 @@ const flushWrites = async (): Promise<void> => {
  */
 export const flushPoolWrites = async (): Promise<boolean> => {
   if (!usingIdb) return !poolUnavailable;
+  /*
+   * A key the store refused is tried again with what the cache holds, which is what its next save
+   * would write. So one refusal that was passing is put right by the next flush, and the answer
+   * below is about the store as it stands, not about a moment that has gone.
+   */
+  refusedKeys.forEach((key) => {
+    if (!pendingWrites.has(key) && !writing.has(key))
+      pendingWrites.set(key, cache.get(key) ?? null);
+  });
   // Whoever is already flushing will drain the queue; wait for it to be empty and idle.
   while (pendingWrites.size > 0 || flushing) {
     await flushWrites();
     if (pendingWrites.size > 0 || flushing) await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  const ok = landed;
-  landed = true;
-  return ok;
+  /*
+   * Whether the store holds everything the cache does: no key's latest write refused. It was one
+   * flag that the first caller to finish waiting took and put back, so of two waiting on the same
+   * refused write only one was told. A pull and the cloud copy both wait here: where the cloud's
+   * wait took the answer, the pull was told its batch had been saved, settled those teams and
+   * moved its cursor past them, which is the one thing its wait is there to prevent.
+   */
+  return refusedKeys.size === 0;
 };
 
 const safeGet = (key: string): string | null => {
@@ -608,8 +637,7 @@ const putBack = (key: string, before: unknown): void => {
   }
   cache.set(key, before);
   // Queued in write order, for the reason in `writeValue`; it goes after the write it takes back.
-  pendingWrites.delete(key);
-  pendingWrites.set(key, before);
+  queueWrite(key, before);
   void flushWrites();
   broadcast.post(key);
 };
@@ -675,8 +703,7 @@ const writeValue = (key: string, value: unknown, quiet = false): boolean => {
    * shard the rewrite existed to name. A tab closed mid-drain then left an index naming a year
    * with no key behind it, and that year reads empty on the next load.
    */
-  pendingWrites.delete(key);
-  pendingWrites.set(key, value);
+  queueWrite(key, value);
   void flushWrites();
   // Announced on acceptance, and again once it has landed (`flushWrites`). A tab told a moment
   // early re-reads and finds either the new value or the old one, and the second word has it read
@@ -698,8 +725,7 @@ const forgetValue = (key: string, quiet = false): void => {
   }
   cache.set(key, null);
   // Queued in write order, for the reason in `writeValue`.
-  pendingWrites.delete(key);
-  pendingWrites.set(key, null);
+  queueWrite(key, null);
   void flushWrites();
   broadcast.post(key);
   if (!quiet) noteCloudWrite(key);
@@ -934,7 +960,8 @@ export const resetTeamRankingsStore = (): void => {
   writing.clear();
   usingIdb = false;
   poolUnavailable = false;
-  landed = true;
+  refusedKeys.clear();
+  ownWrites.clear();
   activeIo = null;
   resetPoolSync();
 };
