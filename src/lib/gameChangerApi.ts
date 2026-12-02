@@ -1220,11 +1220,8 @@ const normalizeGcGame = (raw: unknown): GcGame | null => {
     opponentScore !== undefined &&
     !(teamScore === 0 && opponentScore === 0);
 
-  const game: GcGame = {
-    id,
-    opponentName,
-    status: normalizeGcGameStatus(raw.game_status ?? raw.status, hasScores),
-  };
+  const status = normalizeGcGameStatus(raw.game_status ?? raw.status, hasScores);
+  const game: GcGame = { id, opponentName, status };
 
   const startTs = asString(raw.start_ts ?? raw.start);
   const timezone = asString(raw.timezone ?? raw.time_zone);
@@ -1246,7 +1243,20 @@ const normalizeGcGame = (raw: unknown): GcGame | null => {
   const homeAway = asString(raw.home_away ?? raw.homeAway)?.toLowerCase();
   if (homeAway === "home" || homeAway === "away") game.homeAway = homeAway;
 
-  if (hasScores) {
+  /*
+   * A score on a game GameChanger says is still being played, or has yet to be, is not a result:
+   * it is the score so far, or one typed ahead. Taken, it was filed and rated as a final, and
+   * when the real one came the game kept a note of the "other" score it had also reported. The
+   * rota never holds back a team playing today, so a pull during a game is the usual case, not a
+   * rare one. The result is taken once the game is called complete; a league's schedule read off
+   * an organization already waited for that (`gcOrgSchedule.ts`).
+   *
+   * A status this does not know, "suspended" say, keeps its score as before. Only "completed" has
+   * ever been seen here, so which way an unfamiliar word should fall is a guess either way, and
+   * the guess that drops every result the day GameChanger renames its final is the worse one.
+   */
+  const notOver = status === "in_progress" || status === "scheduled";
+  if (hasScores && !notOver) {
     game.teamScore = teamScore;
     game.opponentScore = opponentScore;
   }
