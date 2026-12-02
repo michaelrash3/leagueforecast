@@ -215,6 +215,53 @@ describe("a store that opens and cannot be read", () => {
   });
 });
 
+/*
+ * Whether the pool's writes reached the store is asked by more than one waiter at once: a pull
+ * before it moves its cursor on, and the cloud copy before it sends. The answer was one flag the
+ * first of them took and put back, so the other was told a refused write had landed.
+ */
+describe("asking whether the pool's writes landed", () => {
+  const refusing = () => {
+    const refuse = { teams: true };
+    const io = fakeIo({
+      set: async (key, value) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (refuse.teams && key === TEAMS_KEY) return false;
+        io.store.set(key, value);
+        return true;
+      },
+    });
+    return { io, refuse };
+  };
+
+  it("tells every waiter of a write the store refused", async () => {
+    const { io } = refusing();
+    await initTeamRankingsStore(io);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(saveScoutTeams(teams)).toBe(true);
+    const [first, second] = await Promise.all([flushPoolWrites(), flushPoolWrites()]);
+    expect([first, second]).toEqual([false, false]);
+    // And goes on saying so while the store still lacks it.
+    expect(await flushPoolWrites()).toBe(false);
+  });
+
+  it("tries a refused write again at the next flush, and says so once it lands", async () => {
+    const { io, refuse } = refusing();
+    await initTeamRankingsStore(io);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    saveScoutTeams(teams);
+    expect(await flushPoolWrites()).toBe(false);
+    expect(io.store.get(TEAMS_KEY)).toBeUndefined();
+
+    // The store takes it now, and nothing has saved the roster again in between.
+    refuse.teams = false;
+    expect(await flushPoolWrites()).toBe(true);
+    resetTeamRankingsStore();
+    await initTeamRankingsStore(fakeIo({ keys: io.keys, get: async (key) => io.store.get(key) }));
+    expect(loadScoutTeams().map((team) => team.name)).toEqual(["Lexington Legends"]);
+  });
+});
+
 describe("a browser without IndexedDB", () => {
   it("says so rather than pretending", () => {
     // Node has none, which stands in for the private-window case this must survive.
@@ -327,6 +374,33 @@ describe("two tabs on one pool", () => {
     // What the screen shows is what a reload would.
     resetTeamRankingsStore();
     await initTeamRankingsStore(fakeIo({ keys: io.keys, get: async (key) => io.store.get(key) }));
+    expect(loadScoutTeams().map((team) => team.name)).toEqual(["Lexington Legends 9U"]);
+  });
+
+  /*
+   * The same, with this tab's write already landed when the read answers: off the queue and in the
+   * store. What the read holds is then older than both, and the queue alone no longer says a write
+   * was made, which is how the case above came to pass or fail by the order two promises settled.
+   */
+  it("keeps this tab's own write when it has landed before the earlier re-read answers", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    const io = fakeIo();
+    io.store.set(TEAMS_KEY, { v: 2, r: [["S-LEXI", "Lexington Legends"]] });
+    await initTeamRankingsStore(io);
+
+    const theirs = { v: 2, r: [["S-OTHER", "Someone else"]] };
+    io.store.set(TEAMS_KEY, theirs);
+    io.get = () =>
+      new Promise((resolve) => {
+        release = resolve;
+      });
+    const heard = notePoolChangedElsewhere(TEAMS_KEY);
+    saveScoutTeams([{ id: "S-LEXI", name: "Lexington Legends 9U" }]);
+    // Landed, and nothing of it left on the queue.
+    expect(await flushPoolWrites()).toBe(true);
+    release(theirs);
+    await heard;
+
     expect(loadScoutTeams().map((team) => team.name)).toEqual(["Lexington Legends 9U"]);
   });
 

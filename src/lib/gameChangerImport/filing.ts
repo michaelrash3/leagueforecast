@@ -157,9 +157,18 @@ const linkFor = (
       : profile.staff?.length
         ? { staff: profile.staff }
         : {}),
-    ...(listed?.playerCount === undefined
-      ? {}
-      : { playerCount: listed.playerCount, countedAt: fetchedAt }),
+    /*
+     * The roster's size the same way: the list's count, else the profile's own (`player_count`,
+     * which the captured profile carries). Taken from the list alone, "Check them again" on the
+     * short rosters could never learn a new count: it pulls by id with nothing in the box, so a
+     * roster that had grown from six to twelve kept its six and the day it was counted, stayed due
+     * for a check, and every press fetched the same pages and changed nothing.
+     */
+    ...(listed?.playerCount !== undefined
+      ? { playerCount: listed.playerCount, countedAt: fetchedAt }
+      : profile.playerCount !== undefined
+        ? { playerCount: profile.playerCount, countedAt: fetchedAt }
+        : {}),
     importedAt: fetchedAt,
   };
 };
@@ -167,11 +176,12 @@ const linkFor = (
 /**
  * What a new link keeps from the one it replaces.
  *
- * The staff and the roster size come from the user's pasted list and from nowhere else —
- * GameChanger's public endpoints return neither — so a refresh run without the list in the box
- * carries none, and replacing the link outright erased them. A weekly rota is exactly that run,
- * which made every refresh quietly strip the evidence the merge suggestions and the under-strength
- * watch list are built on.
+ * The staff and the roster size come from the user's pasted list first, and a profile that names
+ * neither says nothing about them, so a refresh of such a team without the list in the box carries
+ * none, and replacing the link outright erased them. A weekly rota is exactly that run, which made
+ * every refresh quietly strip the evidence the merge suggestions and the under-strength watch list
+ * are built on. (It once said GameChanger's public endpoints return neither; the captured profile
+ * returns both, and `linkFor` reads them.)
  *
  * A newer list still wins: these are only carried forward when the incoming link has nothing to
  * say about them. `countedAt` travels with `playerCount`, because a count without the day it was

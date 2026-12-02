@@ -294,8 +294,10 @@ export function GamesSection({
           />
         </div>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {/* Named for a screen reader: a date field has no placeholder to speak for it. */}
           <input
             type="date"
+            aria-label="Date played"
             value={draft.date}
             onChange={(event) => onDraftChange({ date: event.target.value })}
             className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900"

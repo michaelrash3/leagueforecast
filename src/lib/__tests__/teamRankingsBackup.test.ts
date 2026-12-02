@@ -15,6 +15,7 @@ import {
   teamRankingsJson,
   teamRankingsJsonParts,
   parseTeamRankingsJson,
+  teamRankingsJsonProblem,
   looksLikeJsonBackup,
   BACKUP_JSON_VERSION,
   type TeamRankingsBackup,
@@ -100,6 +101,27 @@ const backupCsv = `${csvSectionMarker(CSV_SECTIONS.schedule)}\n${scheduleCsv}\n\
 describe("teamRankingsCsvSections", () => {
   it("round-trips the whole pool through CSV", () => {
     expect(parseTeamRankingsCsv(teamRankingsCsvSections(backup))).toEqual(backup);
+  });
+
+  /*
+   * A state the owner cleared stays clear because the club says so (`stateCleared`); the tidy
+   * fills in any other club's from its games. The CSV had no column for it, so a pool read back
+   * from one had every cleared state filled in again at the next tidy.
+   */
+  it("round-trips a state the owner cleared", () => {
+    const cleared = {
+      ...backup,
+      teams: backup.teams.map((team, at) => {
+        if (at !== 0) return team;
+        const { state: _state, ...rest } = team;
+        return { ...rest, stateCleared: true as const };
+      }),
+    };
+    const back = parseTeamRankingsCsv(teamRankingsCsvSections(cleared));
+    expect(back?.teams[0]?.stateCleared).toBe(true);
+    expect(back?.teams[0]?.state).toBeUndefined();
+    expect(back?.teams[1]?.stateCleared).toBeUndefined();
+    expect(back).toEqual(cleared);
   });
 
   it("round-trips a game's start, the rows folded into it and the other club's score", () => {
@@ -326,7 +348,7 @@ describe("teamRankingsCsvSections", () => {
       ?.trim();
     const lines = teamsSection?.split("\n") ?? [];
     expect(lines[0]).toBe(
-      "Team ID,Team Name,State,City,Is My Team,Placeholder,Name Only,GameChanger Teams"
+      "Team ID,Team Name,State,City,Is My Team,Placeholder,Name Only,State Cleared,GameChanger Teams"
     );
     // One row per team, even though the first carries two links with quotes and commas inside.
     expect(lines).toHaveLength(3);
@@ -941,6 +963,36 @@ describe("the JSON backup", () => {
     expect(parseTeamRankingsJson("[]")).toBeNull();
     expect(parseTeamRankingsJson(JSON.stringify({ teams: [], games: [] }))).toBeNull();
     expect(parseTeamRankingsJson(JSON.stringify({ format: "something-else" }))).toBeNull();
+  });
+
+  /*
+   * A restore replaces the pool outright, so a file read wrongly is a pool lost. A newer build's
+   * file was read by whatever this build made of it, its version never looked at; and a file whose
+   * head counts rows it no longer holds was read as an empty pool, to be put in the real one's
+   * place.
+   */
+  it("refuses a file from a newer build, and one whose rows are gone, and says which", () => {
+    const file = JSON.parse(teamRankingsJson(backup, SAVED_AT)) as Record<string, unknown>;
+    const text = (over: Record<string, unknown>) => JSON.stringify({ ...file, ...over });
+    // As written, it reads, and nothing is wrong with it.
+    expect(parseTeamRankingsJson(text({}))).not.toBeNull();
+    expect(teamRankingsJsonProblem(text({}))).toBeNull();
+
+    for (const newer of [{ version: 99 }, { compact: 99 }]) {
+      expect(parseTeamRankingsJson(text(newer))).toBeNull();
+      expect(teamRankingsJsonProblem(text(newer))).toMatch(/newer version of the app/);
+    }
+    for (const gone of [{ games: null }, { teams: [] }, { games: undefined }]) {
+      expect(parseTeamRankingsJson(text(gone))).toBeNull();
+      expect(teamRankingsJsonProblem(text(gone))).toMatch(/damaged/);
+    }
+    // A file that says nothing of its counts, as none written before them does, is read as before.
+    expect(parseTeamRankingsJson(text({ counts: undefined }))).not.toBeNull();
+    // And a file that is not one of ours has no problem to report: it is somebody else's to refuse.
+    expect(teamRankingsJsonProblem("not json at all")).toBeNull();
+    expect(
+      teamRankingsJsonProblem(JSON.stringify({ format: "something-else", version: 99 }))
+    ).toBeNull();
   });
 
   it("tells a JSON backup from a CSV one without parsing either", () => {

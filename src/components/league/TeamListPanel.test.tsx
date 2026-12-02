@@ -44,4 +44,10 @@ describe("renaming a team on the open list", () => {
     fireEvent.blur(box);
     expect(box).toHaveValue("Bobcats");
   });
+
+  // A stored name is cut to this as it is read, so the box takes no more than is kept.
+  it("takes a name no longer than a stored one is kept", () => {
+    draw(() => true);
+    expect(screen.getByLabelText("Name of Bears")).toHaveAttribute("maxlength", "120");
+  });
 });

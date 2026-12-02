@@ -6,6 +6,7 @@ import React, { useId, useRef, useState } from "react";
 import { HelpTip } from "../HelpTip";
 import { ProjectionExplanation } from "../ProjectionExplanation";
 import { dialogKeyDown, useEscape, useFocusTrap } from "../../hooks/useFocusTrap";
+import { TEAM_NAME_MAX } from "../../lib/validate";
 import { formatGameDate } from "../../lib/date";
 import { displayName, pickAndChanceText, recordText, seedRangeText } from "../../lib/format";
 import {
@@ -303,6 +304,7 @@ function TeamNameEditor({ name, onRename }: { name: string; onRename: (name: str
         id={inputId}
         type="text"
         value={draft}
+        maxLength={TEAM_NAME_MAX}
         autoFocus
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
