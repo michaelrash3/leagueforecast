@@ -47,7 +47,12 @@ const clampStatText = (value: unknown, maxValue: number) => {
 const clampRunText = (value: unknown) => clampStatText(value, RUN_SCORE_CAP);
 const clampGameStatText = (value: unknown) => clampStatText(value, GAME_STAT_CAP);
 const clampInningsText = (value: unknown) => {
-  const numeric = Number(String(value ?? "").trim());
+  const text = String(value ?? "").trim();
+  // Nothing there is the usual six, as every reader of a log takes it (`sim.ts`, `share.ts`, the
+  // CSV). `Number("")` is 0, which is a number, and was held up to 1: a log with no innings came
+  // back as a one-inning game, and its strikeouts a game were worked out six times too high.
+  if (text === "") return "6";
+  const numeric = Number(text);
   if (!Number.isFinite(numeric)) return "6";
   return String(Math.min(10, Math.max(1, Math.round(numeric))));
 };
