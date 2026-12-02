@@ -16,6 +16,7 @@ import {
   type AppMode,
   type Theme,
 } from "./preferences";
+import { todayIsoDay } from "./date";
 import { seenOf } from "./seasonDigest";
 import {
   coerceTeamRankingsBackup,
@@ -266,6 +267,9 @@ export const summarizeFullBackup = (backup: FullBackup): string => {
 
 /** Filename for a downloaded backup, labelled by date rather than by one season's name. */
 export const backupFilename = (exportedAt: string): string => {
-  const stamp = /^(\d{4}-\d{2}-\d{2})/.exec(exportedAt)?.[1];
+  // The day it was where the file was saved, not in UTC: an evening's backup was named for the
+  // day after. A stamp that is no time at all still gives a file a name.
+  const at = Date.parse(exportedAt);
+  const stamp = Number.isFinite(at) ? todayIsoDay(new Date(at)) : undefined;
   return `League_Forecast_Backup_${stamp ?? "export"}.json`;
 };

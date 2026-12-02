@@ -38,6 +38,8 @@ import {
 } from "../storage";
 import { saveAgeGroups, saveScoutGames, saveScoutTeams } from "../teamRankingsStorage";
 import { DEFAULT_SETTINGS } from "../types";
+import { fileDay } from "../download";
+import { inTimeZone } from "../../test/timeZone";
 
 const backing = new Map<string, string>();
 
@@ -387,7 +389,26 @@ describe("backupFilename", () => {
     );
   });
 
+  /*
+   * The stamp is an instant, and its first ten characters are its day in UTC: a backup saved at
+   * half past nine on an American evening was named for the next day.
+   */
+  it("names the file for the day it is where it was saved", () => {
+    inTimeZone("America/New_York", () => {
+      expect(backupFilename("2026-09-18T01:30:00.000Z")).toBe(
+        "League_Forecast_Backup_2026-09-17.json"
+      );
+      expect(fileDay(new Date("2026-09-18T01:30:00.000Z"))).toBe("2026-09-17");
+    });
+    inTimeZone("Pacific/Auckland", () => {
+      expect(backupFilename("2026-09-17T20:30:00.000Z")).toBe(
+        "League_Forecast_Backup_2026-09-18.json"
+      );
+    });
+  });
+
   it("stays a valid filename when the timestamp is unusable", () => {
     expect(backupFilename("")).toBe("League_Forecast_Backup_export.json");
+    expect(backupFilename("not a time")).toBe("League_Forecast_Backup_export.json");
   });
 });
