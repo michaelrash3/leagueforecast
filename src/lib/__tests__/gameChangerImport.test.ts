@@ -4703,8 +4703,8 @@ describe("what a refresh keeps", () => {
 
   it("keeps the staff and roster size when the refresh was run without the list", () => {
     /*
-     * The weekly rota is exactly this run: a pull with nothing in the paste box. Both fields come
-     * from the user's list and from nowhere else, so a link written without one carries neither —
+     * The weekly rota is exactly this run: a pull with nothing in the paste box. Where the profile
+     * names neither field, as here, a link written without a list carries neither —
      * and replacing the link outright used to erase what the last list had said. That silently
      * stripped the evidence the merge suggestions and the watch list are built on, every week.
      */
@@ -4736,6 +4736,43 @@ describe("what a refresh keeps", () => {
 
     expect(linkOf(second)?.staff).toEqual(["Cyan Parker", "Dell Parker"]);
     expect(linkOf(second)?.playerCount).toBe(13);
+  });
+
+  /*
+   * "Check them again" on the short rosters pulls by id, with nothing in the paste box. The count
+   * was taken from the list alone, so the re-check could not learn that a roster had filled: it
+   * kept the old count and the day it was taken, the team stayed due, and each press fetched the
+   * same pages and changed nothing. GameChanger's own profile carries the count too.
+   */
+  it("takes a roster's size from GameChanger's profile when no list says it", () => {
+    const counted = (playerCount: number, fetchedAt: string, listed?: GcTeamSchedule["listed"]) => {
+      const base = schedule({}, [game()]);
+      return {
+        ...base,
+        profile: { ...base.profile, playerCount },
+        fetchedAt,
+        ...(listed ? { listed } : {}),
+      };
+    };
+    const first = importGcSchedule(
+      counted(6, "2026-09-01T12:00:00.000Z", { playerCount: 6 }),
+      empty
+    ).state;
+    expect(linkOf(first)).toMatchObject({ playerCount: 6, countedAt: "2026-09-01T12:00:00.000Z" });
+
+    // The roster has filled, and the re-check brings no list.
+    const again = importGcSchedule(counted(12, "2026-11-30T12:00:00.000Z"), first).state;
+    expect(linkOf(again)).toMatchObject({
+      playerCount: 12,
+      countedAt: "2026-11-30T12:00:00.000Z",
+    });
+
+    // A list still speaks first where there is one.
+    const listed = importGcSchedule(
+      counted(12, "2026-12-01T12:00:00.000Z", { playerCount: 9 }),
+      again
+    ).state;
+    expect(linkOf(listed)?.playerCount).toBe(9);
   });
 
   it("carries nothing forward for a team that never had it", () => {
