@@ -7,6 +7,11 @@
  * eight and a half thousand lines and why a bug in the plumbing was so easy to miss.
  */
 import { lazy, Suspense, useState, type ReactNode } from "react";
+import {
+  forecastSectionFromSearch,
+  searchWithForecastSection,
+  type ForecastSectionKey,
+} from "../../lib/leagueTab";
 import { backtestPredictions } from "../../lib/backtest";
 import { buildBracketProjection } from "../../lib/bracket";
 import { goldCutLineSnapshot, type ClinchingPathNote } from "../../lib/clinchingPaths";
@@ -50,7 +55,7 @@ const GoldOddsTrendChart = lazy(() =>
   }))
 );
 
-export type ForecastSection = "outlook" | "brackets" | "machine" | "games" | "season";
+export type ForecastSection = ForecastSectionKey;
 
 /** The Forecast tab's sections, in the order its row shows them. */
 export const FORECAST_SECTIONS: { key: ForecastSection; label: string }[] = [
@@ -201,7 +206,29 @@ export function ModelView(props: {
    * A scenario link opens on the machine; asked for again, the section follows the ask.
    */
   const sections = FORECAST_SECTIONS.filter(({ key }) => key !== "brackets" || hasPostseason);
-  const [picked, setSection] = useState<ForecastSection>(props.startOn ?? "outlook");
+  // Opened where asked (a scenario link's machine), else where the address says, else on Outlook.
+  const [picked, setPicked] = useState<ForecastSection>(
+    () =>
+      props.startOn ??
+      (typeof window === "undefined" ? null : forecastSectionFromSearch(window.location.search)) ??
+      "outlook"
+  );
+  /*
+   * The section is written to the address as it is picked, replaced and not pushed, as the tab is
+   * (`App.tsx`): Back leaves the app as it always has. It is how a reload comes back to the same
+   * section, and how the playoff machine or the brackets can be linked to.
+   */
+  const setSection = (key: ForecastSection) => {
+    setPicked(key);
+    if (typeof window === "undefined") return;
+    const search = searchWithForecastSection(window.location.search, key);
+    if (search === window.location.search) return;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${search}${window.location.hash}`
+    );
+  };
   // A section the season no longer has (Brackets, after a switch to a season with no postseason)
   // falls back to the first rather than leaving nothing on screen; the pick is kept for coming back.
   const section = sections.some(({ key }) => key === picked) ? picked : "outlook";
