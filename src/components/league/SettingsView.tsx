@@ -18,6 +18,7 @@ import {
   type TiebreakerFactor,
 } from "../../lib/types";
 import { button as buttonClasses, card } from "../../styles/tokens";
+import { SETTING_LIMITS, settingWithin } from "../../lib/validate";
 import { PageHeader } from "../PageHeader";
 import type { NotifyPrefs } from "../../lib/seasonDigest";
 import { NotificationSettings } from "./NotificationSettings";
@@ -170,7 +171,15 @@ export function SettingsView({
                   onChange={(event) =>
                     setSettings((prev) => ({
                       ...prev,
-                      goldCutoff: Number(event.target.value),
+                      // Held to the league's teams as well as the setting's own range.
+                      goldCutoff: settingWithin(
+                        Number(event.target.value),
+                        {
+                          ...SETTING_LIMITS.goldCutoff,
+                          max: Math.min(SETTING_LIMITS.goldCutoff.max, Math.max(1, teamsCount)),
+                        },
+                        prev.goldCutoff
+                      ),
                     }))
                   }
                   className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 font-bold text-slate-950 outline-hidden focus:border-slate-950 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-white"
@@ -185,10 +194,18 @@ export function SettingsView({
                 id={winId}
                 type="number"
                 step="0.5"
-                min={0}
+                min={SETTING_LIMITS.winPoints.min}
+                max={SETTING_LIMITS.winPoints.max}
                 value={settings.winPoints}
                 onChange={(event) =>
-                  setSettings((prev) => ({ ...prev, winPoints: Number(event.target.value) }))
+                  setSettings((prev) => ({
+                    ...prev,
+                    winPoints: settingWithin(
+                      Number(event.target.value),
+                      SETTING_LIMITS.winPoints,
+                      prev.winPoints
+                    ),
+                  }))
                 }
                 className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 font-bold text-slate-950 outline-hidden focus:border-slate-950 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-white"
               />
@@ -201,10 +218,18 @@ export function SettingsView({
                 id={tieId}
                 type="number"
                 step="0.5"
-                min={0}
+                min={SETTING_LIMITS.tiePoints.min}
+                max={SETTING_LIMITS.tiePoints.max}
                 value={settings.tiePoints}
                 onChange={(event) =>
-                  setSettings((prev) => ({ ...prev, tiePoints: Number(event.target.value) }))
+                  setSettings((prev) => ({
+                    ...prev,
+                    tiePoints: settingWithin(
+                      Number(event.target.value),
+                      SETTING_LIMITS.tiePoints,
+                      prev.tiePoints
+                    ),
+                  }))
                 }
                 className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 font-bold text-slate-950 outline-hidden focus:border-slate-950 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-white"
               />
@@ -217,12 +242,17 @@ export function SettingsView({
                 id={regularSeasonGamesId}
                 data-setting="regularSeasonGamesPerTeam"
                 type="number"
-                min={0}
+                min={SETTING_LIMITS.regularSeasonGamesPerTeam.min}
+                max={SETTING_LIMITS.regularSeasonGamesPerTeam.max}
                 value={settings.regularSeasonGamesPerTeam}
                 onChange={(event) =>
                   setSettings((prev) => ({
                     ...prev,
-                    regularSeasonGamesPerTeam: Number(event.target.value),
+                    regularSeasonGamesPerTeam: settingWithin(
+                      Number(event.target.value),
+                      SETTING_LIMITS.regularSeasonGamesPerTeam,
+                      prev.regularSeasonGamesPerTeam
+                    ),
                   }))
                 }
                 className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 font-bold text-slate-950 outline-hidden focus:border-slate-950 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-white"
