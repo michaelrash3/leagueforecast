@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { searchWithTab, tabFromSearch } from "../leagueTab";
+import {
+  FORECAST_SECTION_KEYS,
+  forecastSectionFromSearch,
+  searchWithForecastSection,
+  searchWithTab,
+  tabFromSearch,
+} from "../leagueTab";
 
 describe("tabFromSearch", () => {
   it("reads a tab the app has", () => {
@@ -28,6 +34,37 @@ describe("searchWithTab", () => {
   it("round-trips every tab", () => {
     for (const tab of ["power", "standings", "teamStats", "games", "model", "quality"] as const) {
       expect(tabFromSearch(searchWithTab("", tab))).toBe(tab);
+    }
+  });
+});
+
+/*
+ * The Forecast has five sections and showed one address for all of them: a reload came back to
+ * Outlook, and nobody could be sent a link to the playoff machine.
+ */
+describe("the Forecast's section in the address", () => {
+  it("reads a section the tab has, and no other", () => {
+    expect(forecastSectionFromSearch("?tab=model&forecast=machine")).toBe("machine");
+    expect(forecastSectionFromSearch("?forecast=brackets")).toBe("brackets");
+    expect(forecastSectionFromSearch("")).toBeNull();
+    expect(forecastSectionFromSearch("?forecast=toString")).toBeNull();
+    expect(forecastSectionFromSearch("?forecast=Machine")).toBeNull();
+  });
+
+  it("writes the section beside the tab, and leaves Outlook out", () => {
+    expect(searchWithForecastSection("?tab=model", "machine")).toBe("?tab=model&forecast=machine");
+    expect(searchWithForecastSection("?tab=model&forecast=machine", "games")).toBe(
+      "?tab=model&forecast=games"
+    );
+    expect(searchWithForecastSection("?tab=model&forecast=machine", "outlook")).toBe("?tab=model");
+    expect(searchWithForecastSection("?forecast=season", "outlook")).toBe("");
+  });
+
+  it("round-trips every section", () => {
+    for (const section of FORECAST_SECTION_KEYS) {
+      expect(forecastSectionFromSearch(searchWithForecastSection("", section)) ?? "outlook").toBe(
+        section
+      );
     }
   });
 });

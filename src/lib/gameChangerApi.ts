@@ -139,6 +139,11 @@ export type GcTeamResponse =
       message: string;
       status?: number;
       diagnostics?: GcFetchDiagnostics;
+      /**
+       * The request was ended by the pull being stopped, and says nothing about the team: it is
+       * not a failure to settle the team by (`fetchGcTeams`).
+       */
+      cancelled?: true;
     };
 
 /**

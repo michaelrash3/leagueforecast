@@ -194,6 +194,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
  * screen, 7.6 KB against 7.5 KB on main (7,573 bytes against 7,491): which of the two places a
  * season's ratings are drawn in, and the classes that stack their rows in the side column. The
  * line had 9 bytes left, so it goes 0.4 KB above what it measures rather than to the next byte.
+ * Team Rankings to 89.5 KB on 2 Dec 2026 for the defects fixed in a read-through of the whole app
+ * (#544 to #548, and the change this is made with), 88.7 KB against 88.1 KB before the first of
+ * them (88,700 bytes): no feature, a few dozen bytes at a time in code the opening already carried.
+ * A club that keeps a GameChanger id losing a stand-in's marks at a fold and as a pool is read, a
+ * date the calendar lacks kept as text, a backup refused for its version or its missing rows, the
+ * pool's writes counted per key, and last a team renamed onto a shared name folded into the
+ * namesake on its own page, which is what passed the line by 0.2 KB. By the whole kilobyte, as
+ * before, so the next small fix to the opening is not held up by bytes alone.
  */
 const BUDGET = {
   firstDownload: 255_000,
@@ -210,7 +218,7 @@ const BUDGET = {
     Settings: 13_700,
     "Seasons at a glance": 4_400,
     "Since you last looked": 4_500,
-    "Team Rankings": 88_500,
+    "Team Rankings": 89_500,
   },
   sections: {
     Games: 12_400,

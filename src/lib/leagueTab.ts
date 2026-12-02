@@ -39,3 +39,32 @@ export const searchWithTab = (search: string, tab: ActiveShareView): string => {
   const next = params.toString();
   return next ? `?${next}` : "";
 };
+
+/**
+ * The Forecast's section in the address bar, beside its tab. The tab has five sections and showed
+ * one address for all of them, so a reload came back to Outlook from wherever the reader had been,
+ * and nobody could be sent a link to the playoff machine or the brackets.
+ */
+export const FORECAST_PARAM = "forecast";
+
+/** The Forecast's sections, by the names the address uses for them. */
+export const FORECAST_SECTION_KEYS = ["outlook", "brackets", "machine", "games", "season"] as const;
+export type ForecastSectionKey = (typeof FORECAST_SECTION_KEYS)[number];
+
+/** The section a search string names, or null for none or for one this build does not know. */
+export const forecastSectionFromSearch = (search: string): ForecastSectionKey | null => {
+  const value = new URLSearchParams(search).get(FORECAST_PARAM);
+  return FORECAST_SECTION_KEYS.find((key) => key === value) ?? null;
+};
+
+/**
+ * The search string with this section in it. Outlook is where the tab opens anyway, so it is left
+ * out, as the Dashboard is of the tab; every other parameter is kept.
+ */
+export const searchWithForecastSection = (search: string, section: ForecastSectionKey): string => {
+  const params = new URLSearchParams(search);
+  if (section === "outlook") params.delete(FORECAST_PARAM);
+  else params.set(FORECAST_PARAM, section);
+  const next = params.toString();
+  return next ? `?${next}` : "";
+};

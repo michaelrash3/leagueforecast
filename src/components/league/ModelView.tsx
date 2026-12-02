@@ -6,7 +6,12 @@
  * state that everything else reads and the handlers that write it, which is how the file got to
  * eight and a half thousand lines and why a bug in the plumbing was so easy to miss.
  */
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import {
+  forecastSectionFromSearch,
+  searchWithForecastSection,
+  type ForecastSectionKey,
+} from "../../lib/leagueTab";
 import { backtestPredictions } from "../../lib/backtest";
 import { buildBracketProjection } from "../../lib/bracket";
 import { goldCutLineSnapshot, type ClinchingPathNote } from "../../lib/clinchingPaths";
@@ -50,7 +55,7 @@ const GoldOddsTrendChart = lazy(() =>
   }))
 );
 
-export type ForecastSection = "outlook" | "brackets" | "machine" | "games" | "season";
+export type ForecastSection = ForecastSectionKey;
 
 /** The Forecast tab's sections, in the order its row shows them. */
 export const FORECAST_SECTIONS: { key: ForecastSection; label: string }[] = [
@@ -201,7 +206,14 @@ export function ModelView(props: {
    * A scenario link opens on the machine; asked for again, the section follows the ask.
    */
   const sections = FORECAST_SECTIONS.filter(({ key }) => key !== "brackets" || hasPostseason);
-  const [picked, setSection] = useState<ForecastSection>(props.startOn ?? "outlook");
+  // Opened where asked (a scenario link's machine), else where the address says, else on Outlook.
+  const [picked, setPicked] = useState<ForecastSection>(
+    () =>
+      props.startOn ??
+      (typeof window === "undefined" ? null : forecastSectionFromSearch(window.location.search)) ??
+      "outlook"
+  );
+  const setSection = setPicked;
   // A section the season no longer has (Brackets, after a switch to a season with no postseason)
   // falls back to the first rather than leaving nothing on screen; the pick is kept for coming back.
   const section = sections.some(({ key }) => key === picked) ? picked : "outlook";
@@ -210,6 +222,23 @@ export function ModelView(props: {
     setAskedFor(props.startOn);
     if (props.startOn) setSection(props.startOn);
   }
+  /*
+   * The section on screen is written to the address, replaced and not pushed, as the tab is
+   * (`App.tsx`): Back leaves the app as it always has. It is how a reload comes back to the same
+   * section, and how the playoff machine or the brackets can be linked to. Written from what is
+   * shown, whichever way it came to be shown: picked from the row, named by the address, or asked
+   * for on opening. Written only as it was picked, a scenario link that opened the machine left
+   * the address naming the section before, or none, and a reload went there (Codex on #549).
+   */
+  useEffect(() => {
+    const search = searchWithForecastSection(window.location.search, section);
+    if (search === window.location.search) return;
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${search}${window.location.hash}`
+    );
+  }, [section]);
   const show = (key: ForecastSection) => section === key;
 
   return (

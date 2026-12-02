@@ -806,6 +806,9 @@ describe("saved playoff scenarios", () => {
     );
     expect(pressed(opened, "Ducks at Aces")).toEqual(["Ducks"]);
     expect(storedNames()).toEqual(["Shared picks"]);
+    // The address names the section the link opened on, so a reload, or the address sent on,
+    // comes back to the machine. It named none, with the link's own hash already taken out.
+    expect(new URLSearchParams(window.location.search).get("forecast")).toBe("machine");
     // Opened once: put away and back on the tab later, it is as it was left, not opened again.
     await user.selectOptions(
       within(opened).getByRole("combobox", { name: "Scenario" }),

@@ -1639,6 +1639,39 @@ describe("renameScoutTeam", () => {
     expect(board(out.teams, out.games)).toEqual(["Hawks 3-0", "Otters 1-2", "Wolves 0-2"]);
   });
 
+  /*
+   * A name is not one club on a nationwide roster. The first club of the name in the roster was
+   * the one folded into, whichever it was: a 10U Ohio game went to a 12U Texas Tigers with the
+   * 10U Ohio Tigers on the same page.
+   */
+  it("folds a renamed team into the namesake it shares a page with, not the first in the roster", () => {
+    const u10: AgeGroup = { id: "p10", name: "10U 2027", ageLevel: 10, year: 2027, seasonIds: [] };
+    const u12: AgeGroup = { id: "p12", name: "12U 2027", ageLevel: 12, year: 2027, seasonIds: [] };
+    const pulledOn = (id: string, name: string, gcId: string, page: AgeGroup, state: string) => ({
+      ...team(id, name),
+      state,
+      gcTeams: [link(gcId, page.id, { season: "fall", seasonYear: 2026 })],
+    });
+    const roster: ScoutTeam[] = [
+      pulledOn("S-TXTIG", "Tigers", "gcTXTIGERS", u12, "TX"),
+      pulledOn("S-OHTIG", "Tigers", "gcOHTIGERS", u10, "OH"),
+      pulledOn("S-OTTR", "Otters", "gcOTTERS", u10, "OH"),
+      { ...team("S-TIGR", "Tigres"), nameOnly: true },
+    ];
+    const played = [{ ...game("S-TIGR", "S-OTTR", 1, 9, u10.id), date: "2026-09-12" }];
+
+    const out = renameScoutTeam("S-TIGR", "Tigers", roster, played, [u10, u12]);
+
+    expect(out.mergedInto?.id).toBe("S-OHTIG");
+    expect(out.games[0]?.teamAId).toBe("S-OHTIG");
+    expect(out.teams.map((one) => one.id)).toEqual(["S-TXTIG", "S-OHTIG", "S-OTTR"]);
+  });
+
+  it("still folds into the first of the name where none of them shares a page", () => {
+    const roster: ScoutTeam[] = [team("A1", "Aces"), team("A2", "Aces"), team("T", "Typo")];
+    expect(renameScoutTeam("T", "Aces", roster, [], []).mergedInto?.id).toBe("A1");
+  });
+
   it("drops a game between the two teams being merged rather than keeping a self-match", () => {
     const games = [game("T", "A", 4, 9, "ag1"), game("T", "B", 1, 0, "ag1")];
     const out = renameScoutTeam("T", "Aces", teams, games, []);

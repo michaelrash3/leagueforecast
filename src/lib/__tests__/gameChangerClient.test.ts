@@ -586,6 +586,52 @@ describe("fetchGcTeams", () => {
     expect([...results.keys()]).toEqual(ids.slice(0, 20));
   });
 
+  /*
+   * Stop ends the requests in the air, and each came back as a failure for every team in its
+   * batch. Reported, those teams were settled as failed and "Carry on" skipped them: a stop at the
+   * run's full pace wrote off hundreds of teams nobody had been refused.
+   */
+  it("reports no team whose request was in the air when the pull was stopped", async () => {
+    const controller = new AbortController();
+    // Forty teams, four at a time: the first batch answers, the rest are in the air at the stop.
+    const ids = Array.from({ length: 40 }, (_, i) => `Team${String(i).padStart(8, "0")}`);
+    let calls = 0;
+    const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) => {
+      calls += 1;
+      const url = String(input);
+      if (calls === 1) {
+        return Promise.resolve(
+          jsonResponse(200, {
+            ok: true,
+            teams: idsOf(url).map((teamId) => ({ teamId, result: okBody })),
+          })
+        );
+      }
+      if (calls === 4) setTimeout(() => controller.abort(), 5);
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("The user aborted a request.", "AbortError"))
+        );
+      });
+    }) as typeof fetch;
+    const reported: { teamId: string; ok: boolean }[] = [];
+    const suppressed: string[] = [];
+    const results = await fetchGcTeams(ids, {
+      fetchImpl,
+      concurrency: 4,
+      delayMs: () => 0,
+      signal: controller.signal,
+      onProgress: ({ teamId, result }) => reported.push({ teamId, ok: result.ok }),
+      onSuppressed: (teamId) => suppressed.push(teamId),
+    });
+    // What answered before the stop is handed over, and nothing else is called a failure.
+    expect(reported.every((one) => one.ok)).toBe(true);
+    expect(reported.map((one) => one.teamId)).toEqual(ids.slice(0, 10));
+    expect([...results.keys()]).toEqual(ids.slice(0, 10));
+    expect(suppressed.length).toBeGreaterThan(0);
+    expect(suppressed.every((teamId) => !ids.slice(0, 10).includes(teamId))).toBe(true);
+  });
+
   it("cuts a backoff short on abort instead of waiting it out", async () => {
     const controller = new AbortController();
     const fetchImpl = fakeFetch(() => jsonResponse(429, throttled));
