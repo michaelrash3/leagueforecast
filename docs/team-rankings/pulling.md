@@ -145,6 +145,23 @@ two clubs' schedules** says how), and only a score that has since been played is
 written. A 0-0 is read as no score entered,
 which is what GameChanger means by it.
 
+**A result its coach removes is removed here.** A score, once filed, could be
+corrected and never taken away: an unscored row was read as saying nothing, which
+is right of the other club's copy, posted a day behind, and wrong of the row the
+score came from. A coach who scored the wrong game and took it back left a game
+never played in the club's record and rating for good. The owner, 7 December
+2026: what GameChanger removes is removed. So a pull that finds the game's own
+row showing no result, scheduled again, back in progress or at 0-0, takes that
+row's score off the game. Three things it leaves alone. The other club's own
+score of the game, which is that club's to remove: the game holds it as borrowed
+until side A posts again or side B removes it too. A score the game only borrowed
+from another row, which goes when that row's does. And every score on an answer
+that shows no result on any row, since that is not a schedule whose every game
+was unscored but GameChanger answering without scores, the break the weekly check
+watches for (`docs/verifying-the-gamechanger-pull.md`); read as removals, one
+such answer a schedule would empty the pool. A club's only result, removed, so
+stays until its schedule shows another.
+
 **A renamed opponent is read again.** A pull finds a row it has already filed by the row's id and
 keeps the opponent it settled on, so a coach who corrected the opponent's name afterwards was never
 read: on 28 October 2026 the owner found a 9U club's win still filed onto the one pulled club of a

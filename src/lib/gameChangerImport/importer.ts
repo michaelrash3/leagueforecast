@@ -94,6 +94,7 @@ import {
   skipReason,
   teamOfPlan,
   withOpponent,
+  withoutOwnScore,
   withTypedAs,
 } from "./filing";
 import type { GcImportOutcome, GcImportState } from "./types";
@@ -744,6 +745,16 @@ const importOne = (
    * pool is the one a fresh pull of the schedule makes.
    */
   const refused = new Set<string>();
+  /*
+   * Whether this answer carries a result at all. A score its own row no longer shows is taken back
+   * (`takenBack`, below) only where it does: an answer with no score on any row is not a schedule
+   * whose every result was removed, it is GameChanger answering without scores, a field moved or a
+   * page served bare, which is the break `verify-gc.yml` watches for. Read as removals, one such
+   * answer for each schedule would empty the pool of its results.
+   */
+  const answerHasResults = schedule.games.some(
+    (listing) => listing.teamScore !== undefined && listing.opponentScore !== undefined
+  );
   for (const game of schedule.games) {
     if (!isFilable(game)) {
       outcome.gamesIgnored += 1;
@@ -1174,7 +1185,33 @@ const importOne = (
       existing === known &&
       isScored(candidate) &&
       (existing.scoreFromB === true || existing.scoreFromTwin === true);
-    if (!differs(existing, candidate) && !moved && !redated && !ownAtLast && !refiled) {
+    /*
+     * The game's own row showing no result now, where the score the game holds is that row's own:
+     * the coach scored the wrong game and took it back, or reopened one, and the result is gone
+     * from the one place it came from. The owner's ruling of 7 December 2026: what GameChanger
+     * removes is removed here. Kept, a game never played went on counting in a club's record and
+     * its rating for good, since no later pull could say less than "no score".
+     *
+     * Only this schedule's own row of the game it stands on, and only a score that row gave: one
+     * borrowed from side B's schedule or from a second listing (`scoreFromB`, `scoreFromTwin`) is
+     * theirs to take back, and the other club's copy arriving empty still says nothing, as below.
+     * And only in an answer that shows some result (`answerHasResults`).
+     */
+    const takenBack =
+      existing === known &&
+      answerHasResults &&
+      !isScored(candidate) &&
+      isScored(existing) &&
+      !existing.scoreFromB &&
+      !existing.scoreFromTwin;
+    if (
+      !differs(existing, candidate) &&
+      !moved &&
+      !redated &&
+      !ownAtLast &&
+      !refiled &&
+      !takenBack
+    ) {
       // The record is bookkeeping, not news: nothing the reader would call a change.
       if (recorded !== existing) writeInPlace(existing, recorded);
       outcome.gamesUnchanged += 1;
@@ -1211,7 +1248,7 @@ const importOne = (
      * typed when it was joined, every pull after counted the game updated again, and a join taken
      * back put the row back at an age its schedule no longer says. Side B's own level stays.
      */
-    const kept = ownAtLast ? unborrowed : recorded;
+    const kept = ownAtLast ? unborrowed : takenBack ? withoutOwnScore(recorded) : recorded;
     const { joinedFromLevel: _typed, ...untyped } = kept;
     const joined = existing === known && existing.joinedFrom !== undefined;
     const base = joined

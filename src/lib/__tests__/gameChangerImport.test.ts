@@ -1618,6 +1618,146 @@ describe("a schedule that has not caught up", () => {
   });
 });
 
+/*
+ * The owner's ruling of 7 December 2026: a result its coach removes from GameChanger is removed
+ * here. Until then a score, once filed, could be corrected and never taken away: an unscored row
+ * read as "says nothing", which is right of the other club's copy and wrong of the row the score
+ * came from. Each of these fails with `takenBack` taken out of the importer.
+ */
+describe("a result its own schedule no longer shows", () => {
+  const played = game({ id: "g0", date: "2026-08-15", opponentName: "Comets 9U" });
+  const tookBack = { teamScore: undefined, opponentScore: undefined, status: "scheduled" as const };
+  const scoreOf = (state: GcImportState, row: string) => {
+    const found = state.games.find((entry) => entry.source?.gameId === row);
+    return found ? [found.teamAScore, found.teamBScore] : "no such game";
+  };
+
+  it("is taken off the game, and comes back when the schedule shows one again", () => {
+    const first = importGcSchedule(schedule({}, [played, game()]), empty);
+    expect(scoreOf(first.state, "g1")).toEqual([12, 2]);
+
+    const removed = importGcSchedule(schedule({}, [played, game(tookBack)]), first.state);
+    expect(scoreOf(removed.state, "g1")).toEqual([undefined, undefined]);
+    expect(scoreOf(removed.state, "g0")).toEqual([12, 2]);
+    expect(removed.outcome.gamesUpdated).toBe(1);
+    const stillThere = removed.state.games.find((entry) => entry.source?.gameId === "g1")!;
+    expect(isScoutGamePlayed(stillThere)).toBe(false);
+    expect(countsTowardRating(stillThere)).toBe(false);
+
+    // Pulled again as it stands: nothing more to take, so nothing is news.
+    const again = importGcSchedule(schedule({}, [played, game(tookBack)]), removed.state);
+    expect(again.outcome.gamesUpdated).toBe(0);
+
+    const entered = importGcSchedule(
+      schedule({}, [played, game({ teamScore: 9, opponentScore: 1 })]),
+      again.state
+    );
+    expect(scoreOf(entered.state, "g1")).toEqual([9, 1]);
+  });
+
+  it("is taken off a game GameChanger shows at 0-0, its word for no score entered", () => {
+    const first = importGcSchedule(schedule({}, [played, game()]), empty);
+    const [zeroed] = normalizeGcGames([
+      {
+        id: "g1",
+        opponent_team: { name: "NKY Sluggers 9U" },
+        start_ts: "2026-08-22T16:00:00.000Z",
+        score: { team: 0, opponent_team: 0 },
+        game_status: "completed",
+      },
+    ]);
+    const removed = importGcSchedule(
+      schedule({}, [played, { ...zeroed!, date: "2026-08-22" }]),
+      first.state
+    );
+    expect(scoreOf(removed.state, "g1")).toEqual([undefined, undefined]);
+  });
+
+  // The break `verify-gc.yml` watches for: GameChanger answering with no scores at all.
+  it("stays where the answer shows no result on any row", () => {
+    const first = importGcSchedule(schedule({}, [played, game()]), empty);
+    const bare = importGcSchedule(
+      schedule({}, [{ ...played, ...tookBack }, game(tookBack)]),
+      first.state
+    );
+    expect(scoreOf(bare.state, "g0")).toEqual([12, 2]);
+    expect(scoreOf(bare.state, "g1")).toEqual([12, 2]);
+    expect(bare.outcome.gamesUpdated).toBe(0);
+  });
+
+  /*
+   * Two pulled clubs that both list the game. Each schedule's word is its own to take back: side
+   * A's going leaves side B's, held as borrowed as if side A had never posted, and the game is
+   * unscored only once neither shows a result.
+   */
+  it("leaves the other club's own score of the game, until that club removes it too", () => {
+    const ours = (result: Partial<GcTeamSchedule["games"][number]>) =>
+      schedule({}, [played, game(result)]);
+    const theirs = (result: Partial<GcTeamSchedule["games"][number]>) =>
+      schedule({ id: "gcBBBBBBBBBB", name: "NKY Sluggers 9U" }, [
+        game({ id: "h0", date: "2026-08-15", opponentName: "Rockets 9U" }),
+        game({
+          id: "h1",
+          opponentName: "Lexington Legends 9U",
+          teamScore: 2,
+          opponentScore: 12,
+          ...result,
+        }),
+      ]);
+    const pulls = (state: GcImportState, next: GcTeamSchedule) =>
+      tidyPool(importGcSchedule(next, state).state).state;
+    const both = pulls(pulls(empty, ours({})), theirs({}));
+    const theGame = (state: GcImportState) =>
+      state.games.find((entry) => entry.source?.gameId === "g1")!;
+    expect(theGame(both)).toMatchObject({ teamAScore: 12, teamBScore: 2 });
+    expect(theGame(both).scoreFromB).toBeUndefined();
+
+    const oursGone = pulls(both, ours(tookBack));
+    expect(theGame(oursGone)).toMatchObject({ teamAScore: 12, teamBScore: 2, scoreFromB: true });
+
+    const bothGone = pulls(oursGone, theirs(tookBack));
+    expect(theGame(bothGone).teamAScore).toBeUndefined();
+    expect(theGame(bothGone).teamBScore).toBeUndefined();
+  });
+
+  // What the rule must not reach: the other club's copy arriving empty, as the tests above have it,
+  // and a score lent by side B's schedule, which is not this row's to take back.
+  it("does not take back a score the game borrowed from the other club's schedule", () => {
+    const pulls = (state: GcImportState, next: GcTeamSchedule) =>
+      tidyPool(importGcSchedule(next, state).state).state;
+    const ours = schedule({}, [played, game(tookBack)]);
+    const theirs = schedule({ id: "gcBBBBBBBBBB", name: "NKY Sluggers 9U" }, [
+      game({ id: "h0", date: "2026-08-15", opponentName: "Rockets 9U" }),
+      game({ id: "h1", opponentName: "Lexington Legends 9U", teamScore: 2, opponentScore: 12 }),
+    ]);
+    const lent = pulls(pulls(empty, ours), theirs);
+    const theGame = (state: GcImportState) =>
+      state.games.find((entry) => entry.source?.gameId === "g1")!;
+    expect(theGame(lent)).toMatchObject({ teamAScore: 12, teamBScore: 2, scoreFromB: true });
+
+    const pulledAgain = importGcSchedule(ours, lent);
+    expect(pulledAgain.outcome.gamesUpdated).toBe(0);
+    expect(theGame(pulledAgain.state)).toMatchObject({
+      teamAScore: 12,
+      teamBScore: 2,
+      scoreFromB: true,
+    });
+
+    // And where the game holds the borrowed score with no report beside it to put back, as the
+    // namesake join leaves one (`joinNamesakeHalves`): taken as this row's own, it would be lost.
+    const noReport: GcImportState = {
+      ...lent,
+      games: lent.games.map((entry) => {
+        if (entry.source?.gameId !== "g1") return entry;
+        const { reportedByB: _report, ...rest } = entry;
+        return rest;
+      }),
+    };
+    const kept = importGcSchedule(ours, noReport);
+    expect(theGame(kept.state)).toMatchObject({ teamAScore: 12, teamBScore: 2, scoreFromB: true });
+  });
+});
+
 describe("both sides of a cross-age game", () => {
   const nineU = schedule({ id: "gcNINE000000", name: "Lexington Legends 9U", ageLevel: 9 }, [
     game({ id: "g1", opponentName: "Bandits 11U", teamScore: 12, opponentScore: 2 }),
