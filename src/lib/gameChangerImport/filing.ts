@@ -1080,6 +1080,24 @@ export const scoresAsExisting = (
     : { a: candidate.teamBScore, b: candidate.teamAScore };
 
 /**
+ * `game` without the score its own row gave, for a row that shows no result now (`takenBack`, in
+ * the importer). What side B's own copy of the game says is side B's to take back, not side A's:
+ * where one is on record (`reportedByB`) the game holds that score, marked as borrowed
+ * (`scoreFromB`) exactly as it would be had side A never posted, so it goes when side B's row does
+ * and gives way to side A's own once side A posts again.
+ */
+export const withoutOwnScore = (game: ScoutGame): ScoutGame => {
+  const {
+    teamAScore: _a,
+    teamBScore: _b,
+    scoreFromB: _borrowed,
+    scoreFromTwin: _twin,
+    ...rest
+  } = game;
+  return game.reportedByB ? { ...rest, ...game.reportedByB, scoreFromB: true } : rest;
+};
+
+/**
  * Whether a game rests on its own row's name alone, so a name its coach has since changed is the
  * game's opponent changed (`ScoutGame.typedAs`): its own row is the one `schedule` lists, and
  * nothing else says who was played. Not a game holding another schedule's row or record of it,

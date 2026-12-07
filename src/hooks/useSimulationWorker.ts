@@ -61,18 +61,34 @@ const EMPTY_BRACKET: BracketOddsResult = {
 };
 
 /**
- * The opponent-adjusted rating each team carries into the simulation, as values.
+ * What the model reads of each team, as values: every number the team carries.
  *
  * The keys below were made of counts, the seed and the settings, and the seed is built from the
  * league's final scores. A rating moves without any of those moving: a league team linked to its
  * club in Settings, a pull or a tidy in Team Rankings. The odds on screen then stayed the ones
  * simulated from the old ratings while the game picks beside them used the new ones — measured on
- * a rebuilt league, 9.8 points of Gold % after a preseason first pull. Values rather than the
- * teams' identity, because the teams are rebuilt on every keystroke in a game still in progress,
- * and a four-thousand-season run on each of those is the cost the seed was chosen to avoid.
+ * a rebuilt league, 9.8 points of Gold % after a preseason first pull.
+ *
+ * So does everything else `calculateTeams` reads off a final besides its runs. A league keeping
+ * the full box score that corrected a final's strikeouts, hits, walks or errors, or moved its
+ * date, which is what form is read from, changed the teams the season is simulated with and no
+ * key: the Gold % stayed as it was until the page was loaded again, about a point out on a six-team
+ * league (51.2 on screen against 52.2 after a reload, strikeouts corrected in machine pitch),
+ * while the pick beside it moved at once. These were the ratings alone; they are every number of
+ * the team now, so a stat the model comes to read later is here without being remembered.
+ *
+ * The seed is left as it is, which is why no forecast moves for this: the same draws, over the
+ * teams as they now are, are what a reload gave.
+ *
+ * Values rather than the teams' identity, because the teams are rebuilt on every keystroke in a
+ * game still in progress, and a four-thousand-season run on each of those is the cost the seed was
+ * chosen to avoid. Only a final is read into a team, so those keystrokes move none of these.
  */
-const ratingsKey = (teams: readonly Team[]) =>
-  teams.map((team) => [team.id, team.adjustedRating ?? null, team.ratedGames ?? 0]);
+const teamsKey = (teams: readonly Team[]) =>
+  teams.map((team) => [
+    team.id,
+    Object.entries(team).filter((entry) => typeof entry[1] === "number"),
+  ]);
 
 /** The odds, and the number of seasons they were counted over. */
 type OddsResult = {
@@ -101,7 +117,7 @@ export function useSimulationOdds(input: OddsInput, debounceMs = 200) {
         input.seedText,
         input.cutoff,
         input.settings,
-        ratingsKey(input.teams),
+        teamsKey(input.teams),
         input.follow ?? null,
       ]),
     [
@@ -194,9 +210,9 @@ export function useSimulationTrend(input: TrendInput, debounceMs = 250) {
     () =>
       JSON.stringify([
         input.teamIds,
-        // Each point's ratings too, for the reason `ratingsKey` gives: a pull moves them and no seed.
+        // Each point's teams too, for the reason `teamsKey` gives: a pull moves them and no seed.
         // And whether it is paired, which changes how it is drawn and nothing else in the key.
-        input.states.map((s) => [s.seedText, ratingsKey(s.teams), s.paired ?? false]),
+        input.states.map((s) => [s.seedText, teamsKey(s.teams), s.paired ?? false]),
         input.iterations,
         input.cutoff,
         input.settings,
@@ -268,7 +284,7 @@ export function useSimulationBracket(input: BracketInput, debounceMs = 300) {
         input.seedText,
         input.cutoff,
         input.settings,
-        ratingsKey(input.teams),
+        teamsKey(input.teams),
         input.bracketLogs,
       ]),
     [
