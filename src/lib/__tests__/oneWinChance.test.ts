@@ -10,6 +10,9 @@ import {
   type TeamBase,
 } from "../types";
 
+/** The day the demo is loaded on, which dates its rounds: the one its fixed table was written for. */
+const DEMO_DAY = "2026-05-03";
+
 /*
  * League Standings worked out two win chances for every game still to play (sweep item 29): the
  * prediction engine's, read off a rating margin (`LeaguePrediction.winProbability`), which the
@@ -53,7 +56,7 @@ const final = (away: number, home: number, awayHits = 6, homeHits = 5): GameLog 
 
 describe("the two win chances, as they stood", () => {
   it("on the demo season", () => {
-    const { teams, matchups, logs, settings } = buildDemoSeason();
+    const { teams, matchups, logs, settings } = buildDemoSeason(DEMO_DAY);
     expect(chancesOf(teams, matchups, logs, settings)).toMatchSnapshot();
   });
 

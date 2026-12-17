@@ -1,6 +1,7 @@
 import { type Dispatch, type SetStateAction, Suspense, useCallback } from "react";
 import type { TeamListControls } from "../components/league/GamesView";
 import { schedulePasteView } from "../components/league/leagueViews";
+import { todayIsoDay } from "../lib/date";
 import { buildDemoSeason } from "../lib/demoSeason";
 import type { PastedSeason } from "../lib/leaguePaste";
 import type { StartPage } from "../lib/leagueStart";
@@ -117,7 +118,8 @@ export function useSeasonBuilder({
       });
       if (!confirmed) return;
     }
-    const demo = buildDemoSeason();
+    // Dated from today, so its finals are played and its other games are still to come.
+    const demo = buildDemoSeason(todayIsoDay());
     captureUndo("Load demo season", { withSettings: true });
     setTeams(demo.teams);
     setMatchups(demo.matchups);

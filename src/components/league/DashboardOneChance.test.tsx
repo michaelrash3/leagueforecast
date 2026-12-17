@@ -17,8 +17,11 @@ import { DashboardView } from "./DashboardView";
  * margin (`forecastGame`). The demo season, its teams renamed to placeholders.
  */
 
+/** The day the demo is loaded on, which dates its rounds: the one its fixed table was written for. */
+const DEMO_DAY = "2026-05-03";
+
 const NAMES = ["Aces", "Bears", "Comets", "Ducks", "Eagles", "Foxes", "Giants", "Hawks"];
-const demo = buildDemoSeason();
+const demo = buildDemoSeason(DEMO_DAY);
 const teams = demo.teams.map((team, at) => ({ ...team, name: NAMES[at] ?? team.name }));
 const { matchups, logs, settings } = demo;
 const base = calculateTeams(teams, matchups, logs, settings);

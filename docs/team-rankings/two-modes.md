@@ -6,6 +6,20 @@ _Part of the design documents; the map is in the repository's [README](../../REA
 whole schedule: upcoming games show their opponent right away, and once a game is
 scored in League Standings it counts as a final here too.
 
+**A league date has no year, and the page gives it one.** League Standings keeps a
+date as "M/D"; on a page it is read in that page's baseball year, a month from
+August in the calendar year before the page's number and an earlier one in the
+number itself, so "4/12" on 9U 2027 is 12 April 2027. A score dated after today
+counts for nothing on any board, which is how a schedule somebody filled in ahead
+is kept off them, and a league final is held to it like any other.
+
+The demo season is dated from the day it is loaded for that reason: a week between
+rounds, the fifth on that day, none outside the half of the year the day is in. It
+was one fixed spring, April 5 to May 17, so on the page any day from August to
+April offers, its eighteen finals were in a spring still to come. The page said
+"Add a game in Games to start ranking teams" over a full schedule and both halves
+read "not played", seen on 1 December 2026 on 9U 2027.
+
 **Team Rankings → League, by choice.** Tournament results sharpen that league's
 _opponent-adjusted power ratings_, the matchup analysis built on them, and —
 through those ratings — the Forecast board's game picks, the simulated season,
