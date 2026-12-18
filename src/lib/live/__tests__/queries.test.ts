@@ -200,6 +200,49 @@ describe("a rename preview", () => {
       into: null,
     });
   });
+
+  /*
+   * A name is several clubs' on a nationwide roster. The first of them in the roster was named,
+   * whichever page it played on, where the page's own rename names the one sharing a page.
+   */
+  it("names the namesake the club shares a page with, as the page's rename, not the roster's first", () => {
+    saveScoutTeams([{ id: "B0", name: "Club B" }, ...TEAMS]);
+    const answer = answerQuery({ kind: "rename.preview", teamId: "A", name: "Club B" });
+    expect(answer).toEqual({
+      kind: "rename.preview",
+      name: "Club B",
+      into: { id: "B", name: "Club B" },
+      games: 4,
+      dropped: 2,
+    });
+  });
+
+  it("lists the clubs the name could mean where two of them are on the club's pages", () => {
+    saveScoutTeams([...TEAMS, { id: "B2", name: "Club B", state: "KY" }]);
+    saveScoutGames([...GAMES, game("g6", "ag_10u_2027", "B2", "C")]);
+    const answer = answerQuery({ kind: "rename.preview", teamId: "A", name: "club b 10U" });
+    expect(answer).toEqual({
+      kind: "rename.preview",
+      name: "club b",
+      into: { id: "B", name: "Club B" },
+      games: 4,
+      dropped: 2,
+      choices: [
+        { id: "B", name: "Club B", detail: "10U 2026, 10U 2027 · 3 games · known by name only" },
+        { id: "B2", name: "Club B", detail: "KY · 10U 2027 · 1 game · known by name only" },
+      ],
+    });
+    // Read back by the device exactly, and refused where a club listed is not one.
+    expect(coerceQueryAnswer(asJson(answer), "rename.preview")).toEqual(answer);
+    for (const choices of [
+      "B",
+      [{ id: "B", name: "Club B" }],
+      [{ id: "", name: "Club B", detail: "" }],
+      [{ id: "B", name: "Club B", detail: "KY", more: 1 }],
+    ]) {
+      expect(coerceQueryAnswer({ ...asJson(answer), choices }, "rename.preview")).toBeNull();
+    }
+  });
 });
 
 describe("a question as the server reads one", () => {

@@ -715,6 +715,72 @@ describe("the clean-up commands", () => {
     ).toEqual({ ok: false, why: "refused" });
   });
 
+  it("makes a page by hand with nothing on it, once for an age and year, and takes it back", () => {
+    const pool = memory(POOL());
+    const before = stored(clone(pool.parts));
+    const add = {
+      kind: "page.add",
+      season: { ageLevel: 9, year: 2027 },
+      pageId: "ag_hand",
+    } as const;
+    const made = pool.run(add);
+    expect(pool.parts.groups[pool.parts.groups.length - 1]).toEqual({
+      id: "ag_9u_2027",
+      name: "9U 2027",
+      ageLevel: 9,
+      year: 2027,
+      seasonIds: [],
+    });
+    // The clubs and the games are no part of it: a page made by hand starts empty.
+    expect(made.writes.map((write) => write.part)).toEqual(["groups"]);
+    expect(coerceCommand(JSON.parse(JSON.stringify(add)))).toEqual(add);
+    expect(coerceCommand({ kind: "page.add", season: { ageLevel: 9 }, pageId: "ag_hand" })).toBe(
+      null
+    );
+    expect(coerceCommand({ kind: "page.add", season: { ageLevel: 9, year: 2027 } })).toBe(null);
+    // A second page of that age in that year is refused, and so is an age the app has no pages for.
+    expect(applyCommand(pool.read, add)).toEqual({ ok: false, why: "refused" });
+    expect(applyCommand(pool.read, { ...add, season: { ageLevel: 10, year: 2026 } })).toEqual({
+      ok: false,
+      why: "refused",
+    });
+    expect(applyCommand(pool.read, { ...add, season: { ageLevel: 30, year: 2027 } })).toEqual({
+      ok: false,
+      why: "refused",
+    });
+    pool.run(made.inverse);
+    expect(stored(pool.parts)).toEqual(before);
+    // Refused by the age and year and not by the id: a page of that age kept under another id, as
+    // one made before the ids were spelled from the age is, is that age's page all the same.
+    const kept = memory(POOL());
+    kept.parts.groups.push({ id: "ag_k1", name: "9U", ageLevel: 9, year: 2027, seasonIds: [] });
+    expect(applyCommand(kept.read, add)).toEqual({ ok: false, why: "refused" });
+    // Where a page of another age has the id of that age and year, under the id the command
+    // carries; and where a page has that one too, refused.
+    pool.parts.groups.push({
+      id: "ag_12u_2027",
+      name: "Renamed",
+      ageLevel: 9,
+      year: 2026,
+      seasonIds: [],
+    });
+    pool.run({ ...add, season: { ageLevel: 12, year: 2027 } });
+    expect(pool.parts.groups.find((group) => group.id === "ag_hand")?.name).toBe("12U 2027");
+    expect(
+      applyCommand(pool.read, { ...add, pageId: "ag_old", season: { ageLevel: 11, year: 2027 } })
+    ).toMatchObject({ ok: true });
+    pool.parts.groups.push({
+      id: "ag_13u_2027",
+      name: "Renamed too",
+      ageLevel: 9,
+      year: 2025,
+      seasonIds: [],
+    });
+    expect(
+      applyCommand(pool.read, { ...add, pageId: "ag_old", season: { ageLevel: 13, year: 2027 } })
+    ).toEqual({ ok: false, why: "refused" });
+  });
+
   it("files a club at the age it is said to play, holding it there, and takes that back", () => {
     const parts = POOL();
     parts.games.set(2027, [...(parts.games.get(2027) ?? []), own("mine", "gcA", "A", "C")]);

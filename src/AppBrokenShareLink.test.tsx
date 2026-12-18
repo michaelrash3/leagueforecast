@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { buildShareUrl } from "./lib/share";
+import { buildShareUrl, buildShortShareUrl, type SharedSnapshot } from "./lib/share";
 import { loadTeams } from "./lib/storage";
 import { DEFAULT_SETTINGS } from "./lib/types";
 
@@ -78,5 +78,67 @@ describe("a shared season link that cannot be read", () => {
     expect(asked).not.toHaveTextContent(/Replace your current/);
     await user.click(within(asked).getByRole("button", { name: "Open it" }));
     await waitFor(() => expect(loadTeams().map((team) => team.name)).toEqual(["Aces", "Bears"]));
+  });
+});
+
+/*
+ * The same two, for a link as it is written now: packed, and opened by the browser a moment after
+ * the app has drawn. Cut short it is said and cleared like the plain one; whole, it is asked about.
+ */
+describe("a packed shared season link", () => {
+  const season: SharedSnapshot = {
+    v: 1,
+    teams: [
+      { id: "A", name: "Aces" },
+      { id: "B", name: "Bears" },
+    ],
+    matchups: [{ id: "g1", date: "5/1", away: "A", home: "B" }],
+    logs: {},
+    settings: DEFAULT_SETTINGS,
+  };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockReturnValue({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+      })
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("cut short is said, and cleared from the address", async () => {
+    const hash = (await buildShortShareUrl("https://example.com/", season)).split("#")[1] ?? "";
+    expect(hash.startsWith("s=z1.")).toBe(true);
+    window.history.replaceState(null, "", `/#${hash.slice(0, Math.floor(hash.length / 2))}`);
+
+    render(<App />);
+
+    expect(await screen.findByText(/shared season link could not be read/i)).toBeInTheDocument();
+    expect(window.location.hash).toBe("");
+    expect(screen.queryByText("Open this shared season?")).toBeNull();
+  });
+
+  it("whole is asked about and opens the season it carries", async () => {
+    const user = userEvent.setup();
+    const url = await buildShortShareUrl("https://example.com/", season);
+    window.history.replaceState(null, "", `/#${url.split("#")[1] ?? ""}`);
+
+    render(<App />);
+
+    const asked = await screen.findByRole("dialog", { name: "Open this shared season?" });
+    expect(asked).toHaveTextContent("2 teams · 1 games found in this link.");
+    await user.click(within(asked).getByRole("button", { name: "Open it" }));
+    await waitFor(() => expect(loadTeams().map((team) => team.name)).toEqual(["Aces", "Bears"]));
+    expect(screen.queryByText(/shared season link could not be read/i)).toBeNull();
+    expect(window.location.hash).toBe("");
   });
 });

@@ -36,6 +36,8 @@ import {
   gamesForTeam,
   inSquadYear,
   isPlaceholderName,
+  renameChoiceRows,
+  renameChoices,
   renameScoutTeam,
   resolveOrCreateTeam,
   cleanTeamName,
@@ -1670,6 +1672,98 @@ describe("renameScoutTeam", () => {
   it("still folds into the first of the name where none of them shares a page", () => {
     const roster: ScoutTeam[] = [team("A1", "Aces"), team("A2", "Aces"), team("T", "Typo")];
     expect(renameScoutTeam("T", "Aces", roster, [], []).mergedInto?.id).toBe("A1");
+  });
+
+  /*
+   * Two clubs of the name on the page the renamed team played on is what the page rule cannot
+   * settle: it took whichever shared more pages, a pulled club before a stand-in, else the first
+   * in the roster, and the question before the merge named that one alone.
+   */
+  describe("where several clubs of the name could be meant", () => {
+    const u10: AgeGroup = { id: "p10", name: "10U 2027", ageLevel: 10, year: 2027, seasonIds: [] };
+    const u12: AgeGroup = { id: "p12", name: "12U 2027", ageLevel: 12, year: 2027, seasonIds: [] };
+    const pulledOn = (id: string, name: string, gcId: string, page: AgeGroup, state: string) => ({
+      ...team(id, name),
+      state,
+      gcTeams: [link(gcId, page.id, { season: "fall", seasonYear: 2026 })],
+    });
+    const roster: ScoutTeam[] = [
+      pulledOn("S-TXTIG", "Tigers", "gcTXTIGERS", u12, "TX"),
+      { ...pulledOn("S-OHTIG", "Tigers", "gcOHTIGERS", u10, "OH"), city: "Dayton" },
+      pulledOn("S-KYTIG", "Tigers", "gcKYTIGERS", u10, "KY"),
+      pulledOn("S-OTTR", "Otters", "gcOTTERS", u10, "OH"),
+      { ...team("S-TIGR", "Tigres"), nameOnly: true },
+    ];
+    const played = [
+      { ...game("S-TIGR", "S-OTTR", 1, 9, u10.id), date: "2026-09-12" },
+      { ...game("S-KYTIG", "S-OTTR", 4, 2, u10.id), date: "2026-09-13" },
+      { ...game("S-KYTIG", "S-OHTIG", 3, 3, u10.id), date: "2026-09-14" },
+    ];
+
+    it("offers the namesakes on the team's page, and not one that shares none", () => {
+      expect(renameChoices("S-TIGR", "Tigers", roster, played).map((one) => one.id)).toEqual([
+        "S-OHTIG",
+        "S-KYTIG",
+      ]);
+      // Typed with its age, or in another case, it is the same name.
+      expect(renameChoices("S-TIGR", " tigers 10U ", roster, played)).toHaveLength(2);
+    });
+
+    it("says of each what tells it from the other", () => {
+      const rows = renameChoiceRows(renameChoices("S-TIGR", "Tigers", roster, played), played, [
+        u10,
+        u12,
+      ]);
+      expect(rows).toEqual([
+        {
+          id: "S-OHTIG",
+          name: "Tigers",
+          detail: "Dayton, OH · 10U 2027 · 1 game · pulled from GameChanger",
+        },
+        {
+          id: "S-KYTIG",
+          name: "Tigers",
+          detail: "KY · 10U 2027 · 2 games · pulled from GameChanger",
+        },
+      ]);
+    });
+
+    it("folds into the one picked, whichever the page rule would have taken", () => {
+      expect(renameScoutTeam("S-TIGR", "Tigers", roster, played, [u10, u12]).mergedInto?.id).toBe(
+        "S-OHTIG"
+      );
+      const out = renameScoutTeam("S-TIGR", "Tigers", roster, played, [u10, u12], "S-KYTIG");
+      expect(out.mergedInto?.id).toBe("S-KYTIG");
+      expect(out.games[0]?.teamAId).toBe("S-KYTIG");
+      expect(out.teams.map((one) => one.id)).toEqual(["S-TXTIG", "S-OHTIG", "S-KYTIG", "S-OTTR"]);
+    });
+
+    it("keeps to the page rule for a pick that does not hold the name", () => {
+      const out = renameScoutTeam("S-TIGR", "Tigers", roster, played, [u10, u12], "S-OTTR");
+      expect(out.mergedInto?.id).toBe("S-OHTIG");
+    });
+
+    it("has nothing to ask where one namesake alone shares a page, or the name is one club's", () => {
+      const oneOnPage = roster.filter((one) => one.id !== "S-KYTIG");
+      const games = played.filter((one) => one.teamAId !== "S-KYTIG");
+      expect(renameChoices("S-TIGR", "Tigers", oneOnPage, games)).toEqual([]);
+      expect(renameChoices("S-TIGR", "Otters", roster, played)).toEqual([]);
+      expect(renameChoices("S-TIGR", "Nobody", roster, played)).toEqual([]);
+      expect(renameChoices("S-TIGR", "  9U ", roster, played)).toEqual([]);
+    });
+
+    it("offers every club of the name where none shares a page, a pulled club first", () => {
+      const apart: ScoutTeam[] = [
+        team("A1", "Aces"),
+        pulledOn("A2", "Aces", "gcACES", u12, "TX"),
+        team("T", "Typo"),
+      ];
+      expect(renameChoices("T", "Aces", apart, []).map((one) => one.id)).toEqual(["A2", "A1"]);
+      expect(renameChoiceRows(renameChoices("T", "Aces", apart, []), [], [u10, u12])).toEqual([
+        { id: "A2", name: "Aces", detail: "TX · 12U 2027 · 0 games · pulled from GameChanger" },
+        { id: "A1", name: "Aces", detail: "0 games · known by name only" },
+      ]);
+    });
   });
 
   it("drops a game between the two teams being merged rather than keeping a self-match", () => {

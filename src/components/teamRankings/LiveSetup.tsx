@@ -15,7 +15,12 @@ import type {
   ScoutTeam,
   SeasonSegment,
 } from "../../lib/teamRankings";
-import { ageGroupYear, createAgeGroupId, seasonYearOptions } from "../../lib/teamRankings/seasons";
+import {
+  ageGroupYear,
+  createAgeGroupId,
+  formatAgeGroupName,
+  seasonYearOptions,
+} from "../../lib/teamRankings/seasons";
 import { card } from "../../styles/tokens";
 
 const NO_TEAMS: ScoutTeam[] = [];
@@ -37,7 +42,7 @@ import { LiveBackupCard } from "./LiveBackupCard";
 import { LivePoolHealthCard } from "./LivePoolHealthCard";
 import { LiveStartAgainCard } from "./LiveStartAgainCard";
 import { ModelCheckCard } from "./ModelCheckCard";
-import { AgeGroupsCard, SetupIntroCard } from "./SetupCards";
+import { AddPageCard, AgeGroupsCard, SetupIntroCard } from "./SetupCards";
 
 /**
  * Setup on the live page (1.5), card for card as the device's Setup draws it, from the cloud's
@@ -136,6 +141,19 @@ export default function LiveSetup({
   };
 
   /*
+   * A page made by hand (`page.add`). It is drawn on the cards here at once, over the published
+   * pages, and is among the board's tabs once a publish carries it, which is where its games are
+   * typed: said so, since nothing else on the page changes meanwhile.
+   */
+  const addPage = (season: AgeGroupSeason) =>
+    void edit(
+      { kind: "page.add", season, pageId: createAgeGroupId() },
+      {
+        done: `${formatAgeGroupName(season.ageLevel, season.year)} created. It joins the age tabs when the boards next update; add its games on the Games tab then.`,
+      }
+    );
+
+  /*
    * The whole check in one question: twelve fits of the page's year, 15.1 s on 12U of 29
    * September (`npm run live:bench`), and the starting level's re-measure, four more fits and a
    * solve after each, 20 s more in Node on the owner's backup of 11 October (not timed on the
@@ -166,6 +184,7 @@ export default function LiveSetup({
             onAssign={assign}
           />
           <AgeGroupsCard ageGroups={shown} seasons={seasons} />
+          <AddPageCard ageGroups={shown} yearOptions={yearOptions} onAdd={addPage} />
         </>
       ) : (
         <div className={`${card} p-5`} role="status">

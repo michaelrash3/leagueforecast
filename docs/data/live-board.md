@@ -444,7 +444,9 @@ held. The league seasons are put on a page, or taken off, by the device's own ca
 device's words). The pages it and the age groups card read are the cloud's, as its last publish
 carries them, rather than this device's copy, which an edit made here does not move; the edits
 not yet published are drawn over them (`overlayGroups`, by the command the server runs), so a
-season put on a page shows there at once and the next one put at that age joins it. This
+season put on a page shows there at once and the next one put at that age joins it. A page made
+by hand on the card under them (`page.add`) is drawn the same way, and is among the age tabs
+once a publish carries it. This
 browser's diagnostics are its own, as on the device's Setup. The model check of the page open is
 the server's (`model.check`, 1.5), described below, and archiving or deleting a year, and
 starting Team Rankings again, are the owner's on the server (1.6, below). A backup of Team

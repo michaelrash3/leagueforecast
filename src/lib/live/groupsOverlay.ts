@@ -12,13 +12,13 @@ import { applyCommand, NO_ANSWERS, type PoolCommand } from "./commands";
 export const stepsOf = (command: PoolCommand): PoolCommand[] =>
   command.kind === "batch" ? command.commands.flatMap(stepsOf) : [command];
 /**
- * The pages as a league season put on one, or taken off, leaves them (`season.assign`), worked out
- * as the server works it out (`applyCommand`), which reads the pages alone; null where the command
- * is refused.
+ * The pages as a league season put on one, or taken off, leaves them (`season.assign`), or as a
+ * page made by hand does (`page.add`), worked out as the server works it out (`applyCommand`),
+ * which reads the pages alone; null where the command is refused.
  */
 export const groupsAfter = (
   groups: readonly AgeGroup[],
-  command: Extract<PoolCommand, { kind: "season.assign" }>
+  command: Extract<PoolCommand, { kind: "season.assign" | "page.add" }>
 ): readonly AgeGroup[] | null => {
   const result = applyCommand(
     {
@@ -36,8 +36,9 @@ export const groupsAfter = (
 };
 
 /**
- * The pages with the league seasons put on them, or taken off, since they were published, for a
- * card that reads which page holds a season: the edits not yet in a publish, in the order made.
+ * The pages with the league seasons put on them, or taken off, and the pages made by hand, since
+ * they were published, for a card that reads which page holds a season: the edits not yet in a
+ * publish, in the order made.
  */
 export const overlayGroups = (
   groups: readonly AgeGroup[],
@@ -49,7 +50,8 @@ export const overlayGroups = (
       shown = [];
       continue;
     }
-    if (step.kind !== "season.assign") continue;
+    // A page made by hand reads the pages alone too (`page.add`).
+    if (step.kind !== "season.assign" && step.kind !== "page.add") continue;
     shown = groupsAfter(shown, step) ?? shown;
   }
   return shown;

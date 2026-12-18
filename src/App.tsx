@@ -114,7 +114,8 @@ import { AiHealthCheck } from "./components/aiHealthCheck";
 import { withOwedGames } from "./lib/magic";
 import { buildPredictionEngine } from "./lib/predictionEngine";
 import { buildBracketProjection } from "./lib/bracket";
-import { buildShareUrl } from "./lib/share";
+import { copyWhenReady } from "./lib/copyWhenReady";
+import { buildShortShareUrl } from "./lib/share";
 import { formatProbabilityMargin, wilsonScoreInterval } from "./lib/probability";
 import {
   impactOfFinals,
@@ -1731,31 +1732,33 @@ export default function App() {
 
   const shareSeason = useCallback(async () => {
     const snapshot = { v: 1 as const, teams, matchups, logs, settings };
+    /*
+     * The link is packed by the browser, which takes a moment, so it is started here and handed
+     * to the clipboard still unmade (`copyWhenReady`): a copy made after waiting for it is one
+     * Safari refuses. Which of the two failed is read off the link afterwards.
+     */
+    const link = buildShortShareUrl(window.location.href, snapshot, {
+      view: activeView,
+      teamId: selectedTeamId ?? undefined,
+    });
     try {
-      const url = buildShareUrl(window.location.href, snapshot, {
-        view: activeView,
-        teamId: selectedTeamId ?? undefined,
-      });
-      try {
-        await navigator.clipboard.writeText(url);
-        showToast(
-          activeView === "standings" && !selectedTeamId
-            ? "Share URL copied to clipboard."
-            : "Share URL copied with the current tab and team context.",
-          { tone: "success" }
-        );
-      } catch {
-        showToast(
-          "Could not copy automatically. Share URL is ready in your browser clipboard permissions prompt.",
-          { tone: "error" }
-        );
-      }
-    } catch {
+      await copyWhenReady(link);
       showToast(
-        "Snapshot is too large for a share URL. Use Settings → Download backup JSON instead.",
-        {
-          tone: "error",
-        }
+        activeView === "standings" && !selectedTeamId
+          ? "Share URL copied to clipboard."
+          : "Share URL copied with the current tab and team context.",
+        { tone: "success" }
+      );
+    } catch {
+      const made = await link.then(
+        () => true,
+        () => false
+      );
+      showToast(
+        made
+          ? "Could not copy automatically. Share URL is ready in your browser clipboard permissions prompt."
+          : "Snapshot is too large for a share URL. Use Settings → Download backup JSON instead.",
+        { tone: "error" }
       );
     }
   }, [teams, matchups, logs, settings, activeView, selectedTeamId, showToast]);

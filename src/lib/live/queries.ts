@@ -39,10 +39,14 @@ import { answerStart, START_CLUBS_MAX, type StartAnswer } from "../leagueStart";
 import {
   gcLinkSquadYearIn,
   leagueScoutBridge,
+  renameChoiceRows,
+  renameChoices,
+  renameScoutTeam,
   scoutLinkCandidates,
   type LeagueFixture,
   type LeagueScoutBridge,
   type LeagueTeamLink,
+  type RenameChoice,
   type ScoutLinkCandidate,
 } from "../teamRankings";
 import type { Matchup } from "../types";
@@ -136,8 +140,9 @@ const NO_SEASONS: SeasonReader = () => ({ teams: [], matchups: [], logs: {} });
  *   takes it), and the counts `foldCounts` gives.
  * - `rename.preview`: renaming `teamId` to `name`, as the page does: the name as it would be kept,
  *   and the club already under it on the roster, which the rename folds the club into instead
- *   (`renameScoutTeam`), with the counts of that fold. A club League Standings made is not on the
- *   server's roster to be found by its name until it joins it.
+ *   (`renameScoutTeam`), with the counts of that fold; and where several clubs under it could be
+ *   meant, those clubs for the page to ask which (`renameChoices`). A club League Standings made
+ *   is not on the server's roster to be found by its name until it joins it.
  * - `health.summary`: what Pool health shows as it opens, on the device's day `today`
  *   (`poolHealthSummary`), and the answers already given that its lists leave out.
  * - `health.inspect`: what it shows once asked to look harder, as the tidy worker answers it
@@ -276,6 +281,11 @@ export type RenamePreview = FoldCounts & {
   /** The name as it would be kept (`cleanTeamName`), empty where none would be. */
   name: string;
   into: { id: string; name: string } | null;
+  /**
+   * The clubs the name could mean where it does not say which (`renameChoices`), as the page lists
+   * them to be picked from; `into` is then the one the page rule would take, and its counts.
+   */
+  choices?: RenameChoice[];
 };
 
 /** The answers Pool health's lists leave out, by GameChanger id: each list's as stored. */
@@ -800,16 +810,26 @@ export const answerQuery = (query: PoolQuery, seasons?: SeasonReader): QueryAnsw
     case "rename.preview": {
       const name = cleanTeamName(query.name).trim();
       const key = teamNameKey(name);
-      const into = name
-        ? loadScoutTeams().find(
-            (team) => team.id !== query.teamId && teamNameKey(team.name) === key
-          )
-        : undefined;
+      const teams = loadScoutTeams();
+      // Every year's games only where the name is somebody's, which is when they are read.
+      const held =
+        name !== "" &&
+        teams.some((team) => team.id !== query.teamId && teamNameKey(team.name) === key);
+      if (!held) return { kind: "rename.preview", name, into: null, ...NO_FOLD };
+      const games = loadScoutGames();
+      const groups = loadAgeGroups();
+      const into = renameScoutTeam(query.teamId, name, teams, games, groups).mergedInto;
+      const choices = renameChoiceRows(
+        renameChoices(query.teamId, name, teams, games),
+        games,
+        groups
+      );
       return {
         kind: "rename.preview",
         name,
         into: into ? { id: into.id, name: into.name } : null,
-        ...(into ? foldCounts(query.teamId, into.id, loadScoutGames()) : NO_FOLD),
+        ...(into ? foldCounts(query.teamId, into.id, games) : NO_FOLD),
+        ...(choices.length > 1 ? { choices } : {}),
       };
     }
   }

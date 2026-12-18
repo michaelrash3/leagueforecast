@@ -4,7 +4,15 @@ import type { AgeGroup, ScoutGame, ScoutTeam } from "../teamRankings/types";
 import { filedTeamIds, gcLinkSquadYear, mergeScoutTeams, unlinkGcTeam } from "../teamRankings";
 import { cleanTeamName, teamNameKey } from "../teamRankings/names";
 import { normalizeState } from "../teamRankings/rosterNames";
-import { ageGroupYear, seasonAtAge, type AgeGroupSeason } from "../teamRankings/seasons";
+import {
+  AGE_LEVELS,
+  ageGroupYear,
+  findAgeGroupForSeason,
+  formatAgeGroupName,
+  newPageId,
+  seasonAtAge,
+  type AgeGroupSeason,
+} from "../teamRankings/seasons";
 import { coerceScoutGames, coerceScoutTeams } from "../teamRankingsCompact";
 import { coerceAgeGroups } from "../teamRankingsStorage";
 import { isUploadId } from "../cloud/uploadId";
@@ -189,6 +197,13 @@ export type PoolCommand =
    * `pageId` is the id the page gets if there is none for that age yet.
    */
   | { kind: "season.assign"; seasonId: string; season: AgeGroupSeason | null; pageId: string }
+  /**
+   * A page made by hand for an age in a squad year, with nothing on it yet: for a league kept
+   * without GameChanger, whose games are then typed or pasted on the Games tab. Refused where a
+   * page for that age and year is there already. `pageId` is the id it gets where another page
+   * holds the age and year's own (`newPageId`).
+   */
+  | { kind: "page.add"; season: AgeGroupSeason; pageId: string }
   /**
    * A pulled club filed at the age somebody says it plays at in squad year `year`, and held there
    * whatever a later pull says (`setClubAge`, `NamedAge.pinned`). `at` is when it was said;
@@ -1457,6 +1472,22 @@ const apply = (read: PoolRead, command: PoolCommand): CommandResult => {
       if (!uniqueIds(made.ageGroups)) return { ok: false, why: "refused" };
       return settle(read, { groups: made.ageGroups });
     }
+    case "page.add": {
+      const groups = read.groups();
+      const { ageLevel, year } = command.season;
+      // An age the app has pages for, and no second page of it in the year.
+      if (!AGE_LEVELS.includes(ageLevel) || findAgeGroupForSeason(command.season, [...groups]))
+        return { ok: false, why: "refused" };
+      const made: AgeGroup = {
+        id: newPageId(ageLevel, year, groups, command.pageId),
+        name: formatAgeGroupName(ageLevel, year),
+        ageLevel,
+        year,
+        seasonIds: [],
+      };
+      if (groups.some((group) => group.id === made.id)) return { ok: false, why: "refused" };
+      return settle(read, { groups: [...groups, made] });
+    }
     case "club.age": {
       const teams = read.teams();
       const club = teams.find((team) => team.id === command.teamId);
@@ -1952,6 +1983,12 @@ const readCommand = (raw: unknown, depth: number): PoolCommand | null => {
       const season = raw.season === null ? null : oneSeason(raw.season);
       if (season === undefined) return null;
       return { kind: "season.assign", seasonId: raw.seasonId, season, pageId: raw.pageId };
+    }
+    case "page.add": {
+      const season = oneSeason(raw.season);
+      return season && isString(raw.pageId)
+        ? { kind: "page.add", season, pageId: raw.pageId }
+        : null;
     }
     case "club.age":
       return Number.isInteger(raw.year) &&

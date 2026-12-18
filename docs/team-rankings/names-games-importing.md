@@ -24,6 +24,23 @@ a pulled club before a stand-in; it was the first of the name in the roster,
 whichever that was, and a 10U Ohio game went to a 12U Texas club. The question
 that asks before a merge names the club's state.
 
+**Where the name does not say which club, the panel asks.** Two clubs called
+Tigers on the very page the renamed team played on, in Ohio and in Kentucky, is
+what the page rule cannot settle: it took the one sharing more pages, a pulled
+club before a stand-in, else whichever the roster held first, and the question
+before the merge named that one alone, so a choice was made with nothing to say
+there had been one. Pressing Merge now lists them under the name box, **Which
+Tigers?**, each with what tells it from the other (where it is from, the pages it
+plays on, how many games it has, and whether it was pulled from GameChanger or is
+known by the name alone), none picked, and nothing is merged until one is. The
+clubs listed are the name's holders that share a page with the team where two or
+more do, and every holder where none does, which was the other guess: the
+roster's first, on whatever page. One holder alone sharing a page is still taken
+without the list, and still named in the question (`renameChoices`). The cloud's
+board asks the same way: the server answers a rename with the clubs to pick from
+(`rename.preview`), and now names the club by the page rule too, where it named
+the roster's first of the name.
+
 The team that already held the name is the one that stays. Where that is a stand-in
 and the one renamed is a pulled club, the club's GameChanger id and schedule go to
 it, and with them it stops being a stand-in: the marks of a team known only by a

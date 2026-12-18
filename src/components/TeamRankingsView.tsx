@@ -12,7 +12,11 @@ import { lastBackupTakenAt } from "../lib/lastBackup";
 import { myTeamGlance } from "../lib/myTeamGlance";
 import { movementOf } from "../lib/rankMovement";
 import { compareClubs } from "../lib/clubCompare";
-import { createAgeGroupId } from "../lib/teamRankings/seasons";
+import {
+  createAgeGroupId,
+  findAgeGroupForSeason,
+  formatAgeGroupName,
+} from "../lib/teamRankings/seasons";
 import { filedByNameOn } from "../lib/notThisTeam";
 import { scoutAsked, scoutTaken } from "../lib/scoutRequest";
 import {
@@ -27,6 +31,8 @@ import {
   segmentLabel,
   seasonYearOptions,
   filterRankingsByState,
+  renameChoiceRows,
+  renameChoices,
   renameScoutTeam,
   statesInUse,
   teamNameSuggestions,
@@ -668,6 +674,21 @@ export function TeamRankingsView({
     );
   };
 
+  /**
+   * Makes a page by hand (`page.add`), for a league kept without GameChanger, and opens it: its
+   * games are typed or pasted on the Games tab, which is said, since Setup shows nothing more of it.
+   */
+  const addPage = (season: AgeGroupSeason) => {
+    const run = runCommand({ kind: "page.add", season, pageId: createAgeGroupId() });
+    if (!run.ok) return;
+    const group = findAgeGroupForSeason(season, [...(writtenGroups(run) ?? ageGroups)]);
+    if (group) pickPage(group.id);
+    showToast(
+      `${formatAgeGroupName(season.ageLevel, season.year)} created. Add its games on the Games tab.`,
+      { tone: "success" }
+    );
+  };
+
   // ---------- Ranking data for the selected age group ----------
 
   // The selected age group, plus the ones it carries on from (last year's squad, and so on). Only
@@ -1157,10 +1178,18 @@ export function TeamRankingsView({
   /**
    * Renaming onto a name that already exists merges the two teams, so a placeholder or a
    * misspelling can be routed to the real team rather than leaving its games stranded.
+   *
+   * Where several clubs hold the name and it does not say which is meant (`renameChoices`),
+   * nothing is merged: they are handed back for the panel to ask, and it calls again with the
+   * one picked (`intoId`).
    */
-  const renameTeam = async (teamId: string, nextName: string) => {
+  const renameTeam = async (teamId: string, nextName: string, intoId?: string) => {
     const everyGame = loadScoutGames();
-    const preview = renameScoutTeam(teamId, nextName, allKnown.teams, everyGame, ageGroups);
+    if (intoId === undefined) {
+      const choices = renameChoices(teamId, nextName, allKnown.teams, everyGame);
+      if (choices.length > 1) return renameChoiceRows(choices, everyGame, ageGroups);
+    }
+    const preview = renameScoutTeam(teamId, nextName, allKnown.teams, everyGame, ageGroups, intoId);
     if (preview.mergedInto) {
       const moved = everyGame.filter(
         (game) => game.teamAId === teamId || game.teamBId === teamId
@@ -1176,7 +1205,7 @@ export function TeamRankingsView({
         }`,
         confirmLabel: "Merge",
       });
-      if (!confirmed) return;
+      if (!confirmed) return undefined;
     }
 
     const survivor = preview.mergedInto;
@@ -1192,12 +1221,13 @@ export function TeamRankingsView({
           }
         : { kind: "team.rename", teamId, name: nextName }
     );
-    if (!run.ok) return;
+    if (!run.ok) return undefined;
     // The merged-away team no longer exists, so follow the games to the one that does.
     if (survivor) setOpenTeamId(survivor.id);
     showToast(preview.mergedInto ? `Merged into ${preview.mergedInto.name}.` : "Team renamed.", {
       tone: "success",
     });
+    return undefined;
   };
 
   const myTeamName = rankings.find((row) => row.isMine)?.teamName ?? "";
@@ -1524,6 +1554,7 @@ export function TeamRankingsView({
               seasons={seasons}
               ageGroups={ageGroups}
               onAssignSeason={assignSeasonToAge}
+              onAddPage={addPage}
               yearOptions={yearOptions}
               teamCount={scoutTeams.length}
               gameCount={storedGameCount}
@@ -1620,7 +1651,7 @@ export function TeamRankingsView({
                         : "name"
                       : undefined
                 }
-                onRename={(nextName) => void renameTeam(openTeam.id, nextName)}
+                onRename={(nextName, intoId) => renameTeam(openTeam.id, nextName, intoId)}
                 onUnlinkGc={(gcTeamId) => unlinkGc(openTeam.id, gcTeamId)}
                 onMergeInto={(intoTeamId) => void mergeInto(openTeam.id, intoTeamId)}
                 {...(openTeamAge ? { age: openTeamAge } : {})}

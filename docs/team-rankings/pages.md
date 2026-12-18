@@ -16,7 +16,7 @@ Team Rankings instead of wherever that browser happened to be last.
 
 **A page's id is its age and year**, `ag_9u_2027` (`pageIdFor`), wherever a page
 is made: a GameChanger pull filing a club at an age with no page yet, a club's
-age set or given back, a league season put on a page. Two pulls or two devices
+age set or given back, a league season put on a page, a page made by hand. Two pulls or two devices
 that make the same page make it under the same id. Pages made before keep the
 ids they were made under, which said when they were made: the millisecond and a
 random number below a thousand, which two pages made in one millisecond shared
@@ -25,6 +25,25 @@ an id is now only the fallback where a page of another age already holds the
 age-and-year id, and it carries a count that keeps two apart. The owner's
 choice of 26 October 2026, until clubs are keyed by their GameChanger ids, which
 name teams, one per season, and no pages.
+
+**A page made by hand.** A league kept without GameChanger had no way in: the
+empty page's "Set one up by hand" opened a Setup with no form on it, since the
+pages had come to be made only by a pull or by a League Standings season put on
+one, and the Games tab, which takes a game typed or a schedule pasted, sent the
+reader back to Setup for a page it could not make. Setup's "A page by hand" card
+is that form: an age and a squad year, and a button named for the page it makes
+("Add 10U 2027"), off where that age and year has its page, which the line under
+it says. It is one command, `page.add`, refused for a second page of an age in a
+year, whatever id the first is kept under, and for an age the app has no pages
+for; the page it makes is under the age-and-year id like any other, with nothing
+on it. Its games are typed or pasted on the Games tab, and its clubs are made the
+first time a game names them, so there is no second form for clubs. On this
+device's own page the tabs move to the new page and the toast says where the
+games go. On the cloud's board the command goes to the server, Setup's cards
+draw the page at once over the published ones (`overlayGroups`), and the page
+joins the age tabs with the next publish, which carries every stored page and
+gives each a Games list, an empty one included: the toast says to add the games
+then.
 
 **A default age.** With no page in the link, Team Rankings opens on the age chosen
 under the age tabs ("Open on 9U by default"), on this device. It is kept as the

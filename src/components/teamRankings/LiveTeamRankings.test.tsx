@@ -2080,6 +2080,62 @@ describe("a club's panel on the cloud's board", () => {
     ]);
   });
 
+  it("asks which club a rename means where the server lists several, and folds into the one picked", async () => {
+    await withCard();
+    const choices = [
+      { id: "S-2", name: "Placeholder S-2", detail: "OH · 12U 2027 · 4 games" },
+      { id: "S-9", name: "Placeholder S-2", detail: "KY · 12U 2027 · 1 game" },
+    ];
+    const server = editFunction((data) => {
+      if (data.warm) return WARMED;
+      const query = data.query as { kind: string } | undefined;
+      if (query?.kind === "rename.preview")
+        return answered({
+          kind: "rename.preview",
+          name: "Placeholder S-2",
+          into: { id: "S-2", name: "Placeholder S-2" },
+          games: 3,
+          dropped: 2,
+          choices,
+        });
+      if (query?.kind === "merge.preview")
+        return answered({ kind: "merge.preview", found: true, games: 3, dropped: 0 });
+      return made(5, ["league_forecast_scout_teams_v1", "league_forecast_scout_games_v2:2027"]);
+    });
+    open(sourcesOf(live, { call: server.call }));
+    await tapClub("Placeholder S-1");
+    const panel = await screen.findByRole("region", { name: "Placeholder S-1" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Fix this club's data" }));
+    fireEvent.change(within(panel).getByLabelText("Team name"), {
+      target: { value: "Placeholder S-2" },
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: /Rename|Merge/ }));
+
+    // The server's own pick is not folded into, nor asked about: the two are listed.
+    const which = await within(panel).findByRole("group", { name: "Which Placeholder S-2?" });
+    expect(
+      within(which)
+        .getAllByRole("radio")
+        .map((choice) => (choice.closest("label") as HTMLElement).textContent)
+    ).toEqual([
+      "Placeholder S-2 · OH · 12U 2027 · 4 games",
+      "Placeholder S-2 · KY · 12U 2027 · 1 game",
+    ]);
+    expect(said.asked).toEqual([]);
+    expect(edited(server.sent)).toEqual([]);
+
+    fireEvent.click(within(which).getByRole("radio", { name: /KY/ }));
+    fireEvent.click(within(which).getByRole("button", { name: "Merge into it" }));
+    await waitFor(() => expect(said.asked).toEqual(["Fold Placeholder S-1 into Placeholder S-2?"]));
+    await waitFor(() => expect(said.toasts).toContain("Folded into Placeholder S-2."));
+    expect(edited(server.sent)).toEqual([
+      {
+        command: { kind: "teams.merge", fromId: "S-1", intoId: "S-9", adopt: [CARD.team] },
+        copy: "c0ffee",
+      },
+    ]);
+  });
+
   it("says why an edit was not made, and draws nothing of it", async () => {
     await withCard();
     const server = editFunction((data) =>
@@ -4408,6 +4464,36 @@ describe("Setup on the cloud's board", () => {
     expect(screen.getByRole("heading", { name: "What Team Rankings is" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "What has gone wrong here" })).toBeTruthy();
     expect(handedOver()).toBeNull();
+  });
+
+  it("makes a page by hand through the server, and draws it made at once", async () => {
+    // A league kept without GameChanger: its page is made here, by the one command, and the pages
+    // drawn have it before any publish does, so the card will not offer to make it twice.
+    onSetup();
+    pool.wants = false;
+    const server = editFunction(setupAnswers);
+    open(sourcesOf(live, { call: server.call }), { seasons: LEAGUE });
+    expect(await screen.findByText("Placeholder Waiting")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Page age"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText("Squad year"), { target: { value: "2028" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add 10U 2028" }));
+    await waitFor(() =>
+      expect(said.toasts).toContain(
+        "10U 2028 created. It joins the age tabs when the boards next update; add its games on the Games tab then."
+      )
+    );
+    expect(edited(server.sent)).toEqual([
+      {
+        command: {
+          kind: "page.add",
+          season: { ageLevel: 10, year: 2028 },
+          pageId: expect.any(String),
+        },
+        copy: MANIFEST.copy,
+      },
+    ]);
+    expect(screen.getByRole("button", { name: "Add 10U 2028" })).toBeDisabled();
+    expect(screen.getByText("10U 2028 is a page already.")).toBeTruthy();
   });
 
   it("offers no season to put on a page while the cloud's pages cannot be read", async () => {

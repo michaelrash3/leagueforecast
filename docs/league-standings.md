@@ -607,6 +607,44 @@ the open season is marked "May be behind: this device's copy as of 12 days ago" 
 `updatedAt`): only the open season is followed live, so another device may have moved the others on.
 Nothing is fetched to catch one up; the glance makes no request, read or write of the cloud.
 
+## A season shared by link
+
+**Share**, in the header, copies a link that carries the whole season after its `#`: teams,
+schedule, scores and settings, with the tab open and the team whose panel is open
+(`src/lib/share.ts`). Nothing is sent anywhere; the season is in the link itself, so it is
+as long as the season is large. Opening one asks before it replaces the season in the
+browser, with an Undo, and takes the link out of the address either way.
+
+The payload is packed: the season's compact JSON, deflated by the browser's own
+`CompressionStream` and written in URL-safe base64 behind the mark `z1.`. Measured on the
+payload, plain against packed: 980 characters against 549 for four teams and four games,
+3,871 against 1,214 for the demo season, and 17,031 against 3,233 for ten teams' 90 games
+with full box scores. A payload may be 7,000 characters, which plain was passed by a season
+of that kind at 34 games (7,044), refused with a word to use a backup instead; packed, it
+holds up to 245 (6,921).
+
+- **Every link sent before 17 December 2026 still opens.** Those are plain, base64 from
+  the first character, and a full stop is not in that alphabet, so the mark cannot be
+  mistaken either way. A plain link is read as the app starts; a packed one is unpacked
+  by the browser and its question comes a moment after the page has drawn.
+- **The link is never longer than it was.** Whichever payload is shorter is written, and
+  a browser without `CompressionStream` writes the plain one.
+- **A link cut short or changed on the way is said, not opened.** The format is zlib's
+  ("deflate"), which ends in a checksum of what was packed: a payload cut at any length,
+  one with a character changed, or one with more after its end unpacks to nothing, and
+  the app says the link could not be read, as it does for a plain one. With "deflate-raw",
+  eight characters shorter and unchecked, a changed character opened as a different season
+  in the test that holds this.
+- **A link cannot ask for more than a season.** Deflate expands a thousandfold, so what
+  a payload unpacks to is held to 262,144 bytes, nearly eight times the largest season a
+  link holds (33,781); the writer packs nothing larger, so a link it makes always opens.
+- **Copying waits for the link without losing the tap.** Packing takes about a
+  millisecond but answers after the tap has returned, and Safari refuses a clipboard
+  write made then. The clipboard is handed the link still unmade, as a `ClipboardItem`
+  holding its promise (`src/lib/copyWhenReady.ts`), with a plain write once it is made
+  for a browser without one. That is WebKit's documented way and has not been run in
+  Safari from here.
+
 ## Archiving a season
 
 A season the league is done with can be archived (`seasonArchive.ts`, the owner's choices of 2

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { prefetchAllViews } from "./components/league/leagueViews";
+import { packedShareIn, unpackSnapshot } from "./lib/share";
 import { saveTeams } from "./lib/storage";
 
 // League's views load on demand (2.1); loaded first here, so a tab is drawn as soon as it opens.
@@ -155,5 +156,37 @@ describe("sharing the season after a tab change", () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(sharedUrl().get("view")).toBe("standings");
+  });
+
+  /*
+   * The link copied is the packed one (`share.ts`), which the browser takes a moment to make: the
+   * button has to wait for it, and what lands on the clipboard has to open to the season shared.
+   */
+  it("copies a packed link that opens to the season on the page", async () => {
+    const user = setupWithClipboard();
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Copy share URL for this season" }));
+
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    const url = String(writeText.mock.calls[0]?.[0]);
+    const payload = packedShareIn(`#${url.split("#")[1] ?? ""}`);
+    expect(payload).not.toBeNull();
+    expect((await unpackSnapshot(payload ?? ""))?.teams).toEqual([
+      { id: "A", name: "Aces" },
+      { id: "B", name: "Bears" },
+    ]);
+    expect(await screen.findByText(/Share URL copied/)).toBeInTheDocument();
+  });
+
+  it("says the copy failed, not that the season is too large, when the clipboard refuses", async () => {
+    const user = setupWithClipboard();
+    writeText.mockRejectedValueOnce(new Error("refused"));
+    render(<App />);
+
+    await user.click(screen.getByRole("button", { name: "Copy share URL for this season" }));
+
+    expect(await screen.findByText(/Could not copy automatically/)).toBeInTheDocument();
+    expect(screen.queryByText(/too large for a share URL/)).toBeNull();
   });
 });
