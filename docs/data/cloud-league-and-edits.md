@@ -247,6 +247,25 @@ switch is gone, and `lf_live_league_v1` is no longer read.
   write is never taken for another device's change and a change made on screen
   meanwhile is not undone. A listener that fails is started again after 2 s, the
   page read-only and saying it is offline meanwhile.
+- **A write that lands unheard** is the case the write numbers alone miss. The
+  tab closes with a write on its way, or the write reaches the cloud and its
+  answer does not come back, and the transaction fails or is run again: the
+  document then holds a score this device sent and does not know to be its own.
+  Cleared again here, the score was back at what the base held, which read as
+  nothing changed here, and the document's came back over the clear (18 of 3,000
+  seeded runs of `leagueSyncFuzz.test.ts`, none after). So each write is noted
+  before it goes, with the number it would land as, beside the base and kept with
+  it. A version heard at or past that number is read for the write: a field the
+  document holds as the write left it is this device's own, and one it holds
+  otherwise is as it would be had the write never been tried. A note is dropped
+  once a version at or past its number has been taken in, since a transaction
+  lands only on the version it read. It is made only where storage has just
+  taken the season as sent, for the reason a base is: a note of a score storage
+  never took would have the next page read the score's absence as cleared here.
+  Tried against the store in memory, which lands a write and loses its answer on
+  request; that the Firestore SDK does either of the two things that follow, and
+  that a closed tab's commit can still land, is read from how transactions work
+  and has not been made to happen against Firestore itself.
 - **The base** a merge works from is the document as this device last took it
   in, with the write it was at, and this device's own writes that have landed
   since, each with the write number it landed as (`leagueBase.ts`). An arrival

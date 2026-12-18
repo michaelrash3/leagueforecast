@@ -8,4 +8,6 @@ interface ImportMetaEnv {
    * test alone; a build never carries it, since Vite passes on only what starts `VITE_`.
    */
   readonly FIRESTORE_EMULATOR_HOST?: string;
+  /** How many seeded runs `leagueSyncFuzz.test.ts` makes, where 300 is not enough: a test's only. */
+  readonly LEAGUE_FUZZ_RUNS?: string;
 }

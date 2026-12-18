@@ -142,6 +142,29 @@ export const withChanges = (
   return read.ok ? unsaved(read.season) : season;
 };
 
+/**
+ * `known` with those of `changes` the document, `remote`, holds: what this device knew of the
+ * document, with as much of a write of its own as the document shows to have landed.
+ *
+ * For a write this device sent and never heard the end of (`tried`, in `leagueSync.ts`). A field
+ * the document holds as the write left it is taken for the write's; one it holds otherwise is left
+ * as it was known, and is then another device's change, or this device's still to send, as it
+ * would be had the write never been tried.
+ */
+export const withHeld = (
+  known: SeasonSnapshot,
+  changes: readonly LeagueDocChange[],
+  remote: SeasonSnapshot
+): SeasonSnapshot => {
+  const would = withChanges(known, changes);
+  const moved = changesBetween(known, would);
+  if (moved.length === 0) return known;
+  const elsewhere = new Set(fieldsChanged(would, remote));
+  const held = moved.filter((change) => !elsewhere.has(change.path.join("/")));
+  if (held.length === moved.length) return would;
+  return held.length === 0 ? known : withChanges(known, held);
+};
+
 /** The document fields another device changed between two versions: what the undo guard reads. */
 export const fieldsChanged = (from: SeasonSnapshot, to: SeasonSnapshot): string[] =>
   changesBetween(from, to).map((change) => change.path.join("/"));

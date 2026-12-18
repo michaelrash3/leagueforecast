@@ -13,6 +13,12 @@ import {
  * order the writes landed; a transaction runs its plan again when the document changed under it;
  * offline, writes fail and the listener says its copy is its own. Another device's writes are
  * `put` and `edit`; `interfere` lands one between a transaction's read and its write.
+ *
+ * `loseAnswer` is the one failure in which a write lands and its device is not told: the commit
+ * reaches the server and the answer does not come back. The SDK then either gives the transaction
+ * up, and it fails as any other does, or runs it again from the document as it now stands, which
+ * holds the write; the store is given which. What the SDK does of the two, and when, is its own
+ * business and not shown here: this is only each of them, made to happen.
  */
 export const memoryLeague = () => {
   const docs = new Map<string, Record<string, unknown>>();
@@ -21,6 +27,7 @@ export const memoryLeague = () => {
   let online = true;
   let interference: (() => void) | null = null;
   let failure: string | null = null;
+  let lost: "fails" | "runs again" | null = null;
   let holding: (() => void)[] | null = null;
   const counts = { transactions: 0, writes: 0, runs: 0 };
 
@@ -90,6 +97,13 @@ export const memoryLeague = () => {
         meddle?.();
         if ((versions.get(docId) ?? 0) !== version) continue;
         if (write) commit(docId, write);
+        if (write && lost) {
+          const then = lost;
+          lost = null;
+          if (then === "fails")
+            throw Object.assign(new Error("unavailable"), { code: "unavailable" });
+          continue;
+        }
         return result;
       }
       throw Object.assign(new Error("contention"), { code: "aborted" });
@@ -154,6 +168,10 @@ export const memoryLeague = () => {
     /** The next transaction fails with `code`, connected as ever. */
     failNext: (code: string) => {
       failure = code;
+    },
+    /** The next write lands and its answer is lost: the transaction then fails, or runs again. */
+    loseAnswer: (then: "fails" | "runs again") => {
+      lost = then;
     },
     /** Arrivals wait until `release`, as a slow listener's do. */
     hold: () => {
