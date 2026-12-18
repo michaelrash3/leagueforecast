@@ -291,7 +291,7 @@ export const buildShareUrl = (baseUrl: string, snapshot: SharedSnapshot, ui: Sha
  * link it replaces. Rejects, as `buildShareUrl` throws, for a season too large for either.
  *
  * Measured on the payload, plain against packed: 980 characters against 549 for four teams and
- * four games, 4,106 against 1,230 for the demo season (8 teams, 28 games, 18 played), and 17,031
+ * four games, 3,871 against 1,214 for the demo season (8 teams, 28 games, 18 played), and 17,031
  * against 3,233 for ten teams' 90 games with full box scores and a CSV import's game ids. The last
  * was past the 7,000 a link may be, as every such season of 34 games or more was, and could not be
  * shared at all; one of that kind now fits up to 245 games (6,921). Packing the 90 took about a

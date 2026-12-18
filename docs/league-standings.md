@@ -618,7 +618,7 @@ browser, with an Undo, and takes the link out of the address either way.
 The payload is packed: the season's compact JSON, deflated by the browser's own
 `CompressionStream` and written in URL-safe base64 behind the mark `z1.`. Measured on the
 payload, plain against packed: 980 characters against 549 for four teams and four games,
-4,106 against 1,230 for the demo season, and 17,031 against 3,233 for ten teams' 90 games
+3,871 against 1,214 for the demo season, and 17,031 against 3,233 for ten teams' 90 games
 with full box scores. A payload may be 7,000 characters, which plain was passed by a season
 of that kind at 34 games (7,044), refused with a word to use a backup instead; packed, it
 holds up to 245 (6,921).

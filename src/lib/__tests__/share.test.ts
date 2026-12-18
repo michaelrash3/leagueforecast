@@ -251,7 +251,8 @@ const seasonOf = (games: number): SharedSnapshot => {
   };
 };
 
-const demoSeason = (): SharedSnapshot => ({ v: 1, ...buildDemoSeason() });
+/** The demo as loaded on 3 May 2026, the day its dates are the spring they always were. */
+const demoSeason = (): SharedSnapshot => ({ v: 1, ...buildDemoSeason("2026-05-03") });
 
 /** A zlib stream of `text`, as a packed payload: what a link could be made to carry by hand. */
 const packedOf = async (text: string) => {
@@ -342,7 +343,7 @@ describe("a packed link", () => {
 
   /*
    * The point of packing. Measured 17 December 2026 in Node 24: 980 characters against 549,
-   * 4,106 against 1,230, and 17,031 against 3,233. The bounds below leave room for another
+   * 3,871 against 1,214, and 17,031 against 3,233. The bounds below leave room for another
    * compressor's choices; the exact lengths are the browser's.
    */
   it("is well under the plain link's length, and never over it", async () => {
@@ -353,7 +354,7 @@ describe("a packed link", () => {
     expect(smallPacked).toBeGreaterThan(0);
     expect(smallPacked).toBeLessThan(650);
     const [demoPlain, demoPacked] = await lengths(demoSeason());
-    expect(demoPlain).toBe(4106);
+    expect(demoPlain).toBe(3871);
     expect(demoPacked).toBeLessThan(1450);
     const [bigPlain, bigPacked] = await lengths(seasonOf(90));
     expect(bigPlain).toBe(17031);
