@@ -76,7 +76,10 @@ const setup = ({
   id = "spring",
   entry = ENTRY,
   adopted = [],
+  storage = { taking: true },
 }: {
+  /** Whether this window's storage takes a write: not in one another window has the turn from. */
+  storage?: { taking: boolean };
   cloud?: ReturnType<typeof memoryLeague>;
   parts?: SeasonState;
   events?: string[];
@@ -97,6 +100,7 @@ const setup = ({
     entryOf: (one) => (one === entry.id ? entry : { id: one, name: one, createdAt: "x" }),
     bases,
     persist: (one, data) => {
+      if (!storage.taking) return false;
       events.push(`persist ${one} ${JSON.stringify(data.logs)}`);
       stored.set(one, data);
       return true;
@@ -1029,6 +1033,175 @@ describe("what the review of 1.2 found", () => {
     await settled();
     expect(last(states)).toBe("unstorable");
     expect(cloud.read(DOC_ID)).toBeUndefined();
+  });
+});
+
+/*
+ * A write that reached the cloud with this device never told: the page closed while it was on its
+ * way, or the answer was lost. The device then holds a score the document also holds and does not
+ * know the document's is its own, so the score changed back to what it was before read as nothing
+ * changed here, and the document's came back over it. These are the three sequences the fuzz
+ * (`leagueSyncFuzz.test.ts`) reduced to, and the one way the cure could do harm.
+ */
+describe("a write that landed unheard", () => {
+  /** A base keeper a closed page can no longer write to. */
+  const untilClosed = (bases: ReturnType<typeof memoryBases>, page: { open: boolean }) => ({
+    held: bases.held,
+    writes: 0,
+    read: bases.read,
+    write: (docId: string, known: Known) => {
+      if (page.open) bases.write(docId, known);
+    },
+    remove: bases.remove,
+  });
+
+  it("keeps a score cleared on the page opened next, when the last page's write landed after it closed", async () => {
+    const cloud = memoryLeague();
+    const bases = memoryBases();
+    const page = { open: true };
+    const first = setup({ cloud, bases: untilClosed(bases, page) });
+    await settled();
+    // A score entered, and the tab closed with its write on the way.
+    first.setLogs({ g1: score("3", "2") });
+    first.sync.stop();
+    page.open = false;
+    const left = first.stored.get("spring");
+    if (!left) throw new Error("the season was not stored when the page closed");
+    // The page opened next hears the document as it was, and is slow to hear the write land.
+    cloud.hold();
+    const second = setup({ cloud, bases, parts: { ...PARTS, ...left } });
+    await settled();
+    expect(last(second.states)).toBe("live");
+    expect(second.cloudSeason().logs).toEqual({ g1: score("3", "2") });
+    expect(bases.held.get(DOC_ID)?.rev).toBe(1);
+    // The score was wrong, and is cleared: back to what the base holds.
+    second.seasons.setSeason((prev) => ({ ...prev, logs: {} }));
+    cloud.release();
+    await settled();
+    expect(second.seasons.get().season.logs).toEqual({});
+    second.sync.settle();
+    await settled();
+    expect(second.cloudSeason().logs).toEqual({});
+    expect(second.seasons.get().season.logs).toEqual({});
+  });
+
+  it("sends the clear with the next write it makes, before it has heard the unheard write land", async () => {
+    const cloud = memoryLeague();
+    const bases = memoryBases();
+    const page = { open: true };
+    const first = setup({ cloud, bases: untilClosed(bases, page) });
+    await settled();
+    first.setLogs({ g1: score("3", "2") });
+    first.sync.stop();
+    page.open = false;
+    const left = first.stored.get("spring");
+    if (!left) throw new Error("the season was not stored when the page closed");
+    cloud.hold();
+    const second = setup({ cloud, bases, parts: { ...PARTS, ...left } });
+    await settled();
+    // Cleared, and another game scored: the write that carries the 5-4 reads the document, finds
+    // the 3-2 there as this device's own, and takes it out.
+    second.seasons.setSeason((prev) => ({ ...prev, logs: { g2: score("5", "4") } }));
+    second.sync.settle();
+    await settled();
+    expect(second.cloudSeason().logs).toEqual({ g2: score("5", "4") });
+    cloud.release();
+    await settled();
+    expect(second.seasons.get().season.logs).toEqual({ g2: score("5", "4") });
+  });
+
+  it("keeps a score cleared while its write was out, when the write lands and the transaction fails", async () => {
+    const { cloud, seasons, setLogs, sync, cloudSeason } = setup();
+    await settled();
+    setLogs({ g1: score("7", "0") });
+    cloud.loseAnswer("fails");
+    cloud.interfere(() => seasons.setSeason((prev) => ({ ...prev, logs: {} })));
+    sync.settle();
+    await settled();
+    expect(cloudSeason().logs).toEqual({ g1: score("7", "0") });
+    expect(seasons.get().season.logs).toEqual({});
+    // The retry of the write that failed sends the clear.
+    await vi.advanceTimersByTimeAsync(2_000);
+    await settled();
+    expect(cloudSeason().logs).toEqual({});
+    expect(seasons.get().season.logs).toEqual({});
+  });
+
+  it("keeps a score cleared while its write was out, when the write lands and the transaction runs again", async () => {
+    const { cloud, seasons, setLogs, sync, cloudSeason } = setup();
+    await settled();
+    setLogs({ g1: score("7", "0") });
+    cloud.loseAnswer("runs again");
+    cloud.interfere(() => seasons.setSeason((prev) => ({ ...prev, logs: {} })));
+    sync.settle();
+    await settled();
+    expect(seasons.get().season.logs).toEqual({});
+    sync.settle();
+    await settled();
+    expect(cloudSeason().logs).toEqual({});
+    expect(seasons.get().season.logs).toEqual({});
+  });
+
+  it("puts back a score cleared and entered again as it was, the clear having landed unheard", async () => {
+    const cloud = memoryLeague();
+    cloud.put(DOC_ID, docOf({ ...PARTS, logs: { g1: score("4", "1") } }));
+    const { seasons, setLogs, sync, cloudSeason } = setup({
+      cloud,
+      parts: { ...PARTS, logs: { g1: score("4", "1") } },
+    });
+    await settled();
+    seasons.setSeason((prev) => ({ ...prev, logs: {} }));
+    cloud.loseAnswer("fails");
+    cloud.interfere(() => setLogs({ g1: score("4", "1") }));
+    sync.settle();
+    await settled();
+    expect(cloudSeason().logs).toEqual({});
+    expect(seasons.get().season.logs).toEqual({ g1: score("4", "1") });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await settled();
+    expect(cloudSeason().logs).toEqual({ g1: score("4", "1") });
+  });
+
+  it("takes another device's score for another device's, whatever this one tried to send", async () => {
+    const { cloud, seasons, setLogs, sync, cloudSeason } = setup();
+    await settled();
+    // This device's 7-0 never lands: the connection is down.
+    setLogs({ g1: score("7", "0") });
+    cloud.offline();
+    sync.settle();
+    await settled();
+    seasons.setSeason((prev) => ({ ...prev, logs: {} }));
+    cloud.online();
+    cloud.edit(DOC_ID, [{ path: ["logs", "g1"], value: score("2", "2") }]);
+    await settled();
+    sync.settle();
+    await settled();
+    expect(seasons.get().season.logs).toEqual({ g1: score("2", "2") });
+    expect(cloudSeason().logs).toEqual({ g1: score("2", "2") });
+  });
+
+  it("never reads a write storage did not take as cleared here, when it landed unheard", async () => {
+    const cloud = memoryLeague();
+    const bases = memoryBases();
+    const page = { open: true };
+    const storage = { taking: true };
+    const first = setup({ cloud, bases: untilClosed(bases, page), storage });
+    await settled();
+    // Another window has the turn: this one's score goes to the cloud and not to storage.
+    storage.taking = false;
+    first.setLogs({ g1: score("3", "2") });
+    first.sync.stop();
+    page.open = false;
+    cloud.hold();
+    // The page opened next is given the season as storage holds it: without the score.
+    const second = setup({ cloud, bases, parts: PARTS });
+    await settled();
+    cloud.release();
+    await settled();
+    second.sync.settle();
+    await settled();
+    expect(second.cloudSeason().logs).toEqual({ g1: score("3", "2") });
+    expect(second.seasons.get().season.logs).toEqual({ g1: score("3", "2") });
   });
 });
 

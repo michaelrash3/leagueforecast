@@ -12,12 +12,17 @@ import { docToSeason, isRecord, seasonToDoc, type LeagueDocChange } from "./leag
  *   past that number holds the write, one before it does not, so a write of this device's is never
  *   taken for another device's change, nor a value changed back to what it was for no change.
  *
+ * - **The writes it tried and never heard the end of**, each with the number it would have landed
+ *   as: the page closed with one on its way, or its answer was lost. Whether one landed is read off
+ *   the document when a version at or past its number is heard (`withHeld`). Kept before the write
+ *   goes, since afterwards may be too late, and absent from a base an earlier build kept.
+ *
  * Kept per season, as its document, and read back through the same checks, so a damaged one is
  * simply not there.
  */
 export type Landed = { rev: number; changes: LeagueDocChange[] };
 
-export type Known = { season: SeasonSnapshot; rev: number; landed: Landed[] };
+export type Known = { season: SeasonSnapshot; rev: number; landed: Landed[]; tried?: Landed[] };
 
 export type BaseKeeper = {
   read: (docId: string) => Known | null;
@@ -62,10 +67,16 @@ export const storedBases: BaseKeeper = {
       if (!isRecord(parsed)) return null;
       const read = docToSeason(parsed.doc, docId);
       const landed = landedOf(parsed.landed);
-      if (!read.ok || !landed) return null;
+      const tried = parsed.tried === undefined ? [] : landedOf(parsed.tried);
+      if (!read.ok || !landed || !tried) return null;
       // The copy's season, taken as the base at a first meeting (`meetSeasons`): before any of
       // the document's writes, at a number no document itself is at.
-      return { season: read.season, rev: parsed.fromCopy === true ? 0 : read.rev, landed };
+      return {
+        season: read.season,
+        rev: parsed.fromCopy === true ? 0 : read.rev,
+        landed,
+        ...(tried.length > 0 ? { tried } : {}),
+      };
     } catch {
       return null;
     }
@@ -78,6 +89,7 @@ export const storedBases: BaseKeeper = {
           doc: seasonToDoc(known.season, Math.max(known.rev, 1)),
           ...(known.rev === 0 ? { fromCopy: true } : {}),
           landed: known.landed,
+          ...(known.tried && known.tried.length > 0 ? { tried: known.tried } : {}),
         })
       );
     } catch {

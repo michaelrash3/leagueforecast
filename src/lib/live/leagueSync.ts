@@ -21,6 +21,7 @@ import {
   sameSeason,
   unsaved,
   withChanges,
+  withHeld,
   writesFor,
   type SeasonEntry,
   type SeasonParts,
@@ -47,6 +48,12 @@ import type { LeagueRemote, LeagueStore } from "./leagueStore";
  *   the base is nothing new, and one past it holds exactly those of this device's writes numbered
  *   up to it. So a write of this device's is never taken for another device's change, and a value
  *   changed back to what it was is a change like any other.
+ * - **A write that lands unheard** is the one case that numbering misses: the page closed with the
+ *   write on its way, or the answer was lost and the transaction failed or ran again. So each
+ *   write is noted before it goes, with the number it would land as (`tried`), and a version heard
+ *   at or past that number is read for it: what the document holds as the write left it is this
+ *   device's own (`withHeld`). Without the note, a score entered, sent unheard and cleared again
+ *   read as nothing changed here, and the score came back over the clear.
  * - **The base and the landed writes** are kept between visits (`leagueBase.ts`), always after the
  *   season itself has been written to this device's storage (`persist`), and only when storage took
  *   it, so what is kept is never ahead of what storage holds. A base is this season's only if it
@@ -152,6 +159,11 @@ type Watch = {
   baseRev: number;
   /** This device's writes that have landed past the base, each with its write number. */
   landed: Landed[];
+  /**
+   * The writes this device sent past the base and has not heard the end of, each with the number
+   * it would have landed as. Several may share a number, of which one landed at most.
+   */
+  tried: Landed[];
   /** An arrival waiting for the page to let go of a field, and its write number. */
   held: { season: SeasonSnapshot; rev: number } | null;
   /** The season on screen, as it reads back, as it last was while this season was open. */
@@ -278,11 +290,31 @@ export const startLeagueSync = ({
    * What the document holds as this device knows it: the base, with its landed writes to `upTo`.
    * Every landed write is past the base: one is added only past it, and a base taken in drops the
    * writes it holds (`takeIn`).
+   *
+   * Given the document as heard, `theirs`, the writes tried to `upTo` are read off it too, each in
+   * its place among the landed ones by number: as much of one as the document still holds.
    */
-  const effective = (watch: Watch, upTo = Number.POSITIVE_INFINITY): SeasonSnapshot | null => {
+  const effective = (
+    watch: Watch,
+    upTo = Number.POSITIVE_INFINITY,
+    theirs: SeasonSnapshot | null = null
+  ): SeasonSnapshot | null => {
     if (!watch.base) return null;
-    const changes = watch.landed.filter((one) => one.rev <= upTo).flatMap((one) => one.changes);
-    return changes.length === 0 ? watch.base : withChanges(watch.base, changes);
+    const landed = watch.landed.filter((one) => one.rev <= upTo);
+    const tried = theirs ? watch.tried.filter((one) => one.rev <= upTo) : [];
+    if (!theirs || tried.length === 0) {
+      const changes = landed.flatMap((one) => one.changes);
+      return changes.length === 0 ? watch.base : withChanges(watch.base, changes);
+    }
+    const writes = [
+      ...tried.map((one) => ({ ...one, sure: false })),
+      ...landed.map((one) => ({ ...one, sure: true })),
+    ].sort((a, b) => a.rev - b.rev);
+    return writes.reduce(
+      (season, one) =>
+        one.sure ? withChanges(season, one.changes) : withHeld(season, one.changes, theirs),
+      watch.base
+    );
   };
 
   /** Whether storage's League was replaced whole since `watch` began (`replaced`). */
@@ -297,13 +329,27 @@ export const startLeagueSync = ({
    */
   const keep = (watch: Watch) => {
     if (stale(watch)) return;
+    if (toStorage(watch)) keepBase(watch);
+  };
+
+  /** Writes the season to storage as it now stands, and says whether storage holds it. */
+  const toStorage = (watch: Watch): boolean => {
     const open = seasons.get();
-    const stored = persist(
+    return persist(
       watch.id,
       watch === current && open.id === watch.id ? open.season : partsOf(watch.local)
     );
-    if (stored && watch.base)
-      bases.write(watch.docId, { season: watch.base, rev: watch.baseRev, landed: watch.landed });
+  };
+
+  /** Keeps what this device knows of the document. Only ever after storage took the season. */
+  const keepBase = (watch: Watch) => {
+    if (!watch.base) return;
+    bases.write(watch.docId, {
+      season: watch.base,
+      rev: watch.baseRev,
+      landed: watch.landed,
+      ...(watch.tried.length > 0 ? { tried: watch.tried } : {}),
+    });
   };
 
   /**
@@ -330,10 +376,13 @@ export const startLeagueSync = ({
 
   /** An arrival, laid over the season on screen; the base moves to it. */
   const takeIn = (watch: Watch, theirs: SeasonSnapshot, rev: number) => {
-    const mergeBase = effective(watch, rev);
+    const mergeBase = effective(watch, rev, theirs);
     watch.base = theirs;
     watch.baseRev = rev;
     watch.landed = watch.landed.filter((one) => one.rev > rev);
+    // A write tried at or before this number landed in this version or never will: a transaction
+    // lands only on the version it read, and the document is past that one now.
+    watch.tried = watch.tried.filter((one) => one.rev > rev);
     const open = seasons.get();
     if (watch === current && open.id === watch.id) {
       const local = localOf(watch, open);
@@ -393,7 +442,7 @@ export const startLeagueSync = ({
       if (known && !sameSeason(watch.local, known)) schedule(watch);
       return;
     }
-    const mergeBase = effective(watch, read.rev);
+    const mergeBase = effective(watch, read.rev, theirs);
     if (!first && mergeBase) {
       // Another device's changes: what moved past what this device knew the document held, and
       // is not already held here.
@@ -419,8 +468,11 @@ export const startLeagueSync = ({
     void flush(watch);
   };
 
-  /** Sends what changed here, laid over the document as it then stands. */
-  const flush = async (watch: Watch): Promise<void> => {
+  /**
+   * Sends what changed here, laid over the document as it then stands. `stored` is whether storage
+   * holds the season as it is sent, where the caller has just written it there.
+   */
+  const flush = async (watch: Watch, stored?: boolean): Promise<void> => {
     if (!watch.met || watch.blocked || stale(watch)) return;
     const local = watch.local;
     if (!storableSeason(local)) {
@@ -434,6 +486,14 @@ export const startLeagueSync = ({
       return;
     }
     watch.flushing = true;
+    /*
+     * The write is noted before it goes (`tried`), and only where storage holds what it sends. A
+     * note of a write storage never took would be ahead of storage, as a base must never be: the
+     * next page would open without the score, find the document holding it as this device's own
+     * write, and send its absence as a score cleared here. Not noted, the write is another
+     * device's change to that page, and is taken in.
+     */
+    const noted = known !== null && (stored ?? toStorage(watch));
     try {
       const outcome = await store.update<Outcome>(watch.docId, (remote) => {
         // Replaced meanwhile: what this would send is what the replacement replaced.
@@ -454,11 +514,17 @@ export const startLeagueSync = ({
         // Made elsewhere a moment before, met here for the first time inside the write; or made
         // elsewhere since under a deleted season's id, before the listener has said so.
         if (otherSeason(watch, local, theirs)) return { write: null, result: { kind: "apart" } };
-        const merged = layOver(known, local, theirs);
+        // Run again after a write of this one's that landed unheard, the document holds that
+        // write: read off it, so what changed on screen since is still a change made here.
+        const mergeBase = watch.tried.length > 0 ? effective(watch, read.rev, theirs) : known;
+        const merged = layOver(mergeBase, local, theirs);
         const changes = writesFor(theirs, read.rev, merged, savedAt, read.schema);
-        return changes.length > 0
-          ? { write: { changes }, result: { kind: "sent", rev: read.rev + 1, changes } }
-          : { write: null, result: { kind: "none" } };
+        if (changes.length === 0) return { write: null, result: { kind: "none" } };
+        if (noted) {
+          watch.tried = [...watch.tried, { rev: read.rev + 1, changes }];
+          keepBase(watch);
+        }
+        return { write: { changes }, result: { kind: "sent", rev: read.rev + 1, changes } };
       });
       watch.failures = 0;
       if (outcome.kind === "made") {
@@ -470,6 +536,8 @@ export const startLeagueSync = ({
           keep(watch);
         }
       } else if (outcome.kind === "sent") {
+        // Heard: the write of this number is this one, and no other tried at it landed.
+        watch.tried = watch.tried.filter((one) => one.rev !== outcome.rev);
         if (outcome.rev > watch.baseRev) {
           watch.landed = [...watch.landed, { rev: outcome.rev, changes: outcome.changes }];
           keep(watch);
@@ -539,6 +607,7 @@ export const startLeagueSync = ({
       base: known?.season ?? null,
       baseRev: known?.rev ?? 0,
       landed: known?.landed ?? [],
+      tried: known?.tried ?? [],
       held: null,
       local: localOf(null, open),
       createdAt: known?.season.createdAt ?? null,
@@ -581,8 +650,8 @@ export const startLeagueSync = ({
       watch.ended = true;
       return;
     }
-    persist(watch.id, partsOf(watch.local));
-    void flush(watch).finally(() => {
+    const stored = persist(watch.id, partsOf(watch.local));
+    void flush(watch, stored).finally(() => {
       watch.ended = true;
     });
   };
