@@ -147,21 +147,25 @@ describe("the research sweep of the shipped model", () => {
     // one standard error, is "discount-1". The setting chosen to replace the first, that ridge and
     // curve with the shown rating 1.5 standard errors below the fit's, is "shipped". Each reads as
     // it did then, so the change moved the ridge, the curve and the discount, and nothing else.
+    // Re-taken on 18 December 2026, when a fit came to read its clubs and games in its own order
+    // (`fitOrder.ts`): the sums run in another order, and each reading here and on the single curve
+    // below moved in its sixteenth or seventeenth digit and no earlier (14.338066623403552 became
+    // 14.33806662340355, the furthest 14.449416899309874 to 14.449416899309867).
     const reading = (key: string) => {
       const variant = sweep.variants.find((each) => each.key === key)!;
       return [variant.logLoss, variant.brier, variant.squared];
     };
     expect(reading("as-before")).toEqual([
-      0.4367961184705736, 0.1428247414510809, 14.338066623403552,
+      0.43679611847057365, 0.1428247414510809, 14.33806662340355,
     ]);
     // Their chances read as they did then. Their margins were re-taken on 21 November 2026, when a
     // matchup's margin came to be shrunk by the two clubs' errors (`MATCHUP_MARGIN_SHRINK`); stated
     // as the whole gap they read as then, 14.395171035758334 and 14.40378798392126, the second of
     // which `margin-whole` holds. "as-before" states the whole gap still.
-    expect(reading("discount-1").slice(0, 2)).toEqual([0.4358900046932309, 0.14224468380553787]);
-    expect(reading("shipped").slice(0, 2)).toEqual([0.4347310981263926, 0.1418052191810378]);
-    expect(reading("discount-1")[2]).toBe(14.347539905464506);
-    expect(reading("shipped")[2]).toBe(14.332104827214291);
+    expect(reading("discount-1").slice(0, 2)).toEqual([0.43589000469323086, 0.1422446838055379]);
+    expect(reading("shipped").slice(0, 2)).toEqual([0.43473109812639266, 0.14180521918103772]);
+    expect(reading("discount-1")[2]).toBe(14.347539905464503);
+    expect(reading("shipped")[2]).toBe(14.332104827214293);
   });
 
   it("moves the fit with the ridge and the cap, and only the chance with the floor", () => {
@@ -330,24 +334,24 @@ describe("the research sweep of the shipped model", () => {
       };
     };
     const before: Array<[string, number, number, number]> = [
-      ["shipped", 0.46241948674893774, 0.14863800042381828, 14.338066623403552],
-      ["ridge-0.75", 0.4562101380167666, 0.14674938243216992, 14.349836506488595],
-      ["ridge-1.125", 0.45935948073250754, 0.14769767581457152, 14.325294614672012],
-      ["ridge-2.25", 0.46831020897294945, 0.1504947334548658, 14.449416899309874],
-      ["ridge-3", 0.473951938070658, 0.152321311327631, 14.643760599607816],
-      ["cap-8", 0.47752561636129387, 0.15232868747867953, 14.739174100090514],
-      ["cap-10", 0.4665946382837112, 0.1493933981104443, 14.262490847475783],
+      ["shipped", 0.46241948674893774, 0.14863800042381828, 14.33806662340355],
+      ["ridge-0.75", 0.4562101380167666, 0.1467493824321699, 14.349836506488595],
+      ["ridge-1.125", 0.45935948073250754, 0.14769767581457155, 14.325294614672009],
+      ["ridge-2.25", 0.46831020897294934, 0.1504947334548658, 14.449416899309867],
+      ["ridge-3", 0.473951938070658, 0.152321311327631, 14.64376059960781],
+      ["cap-8", 0.47752561636129387, 0.1523286874786795, 14.73917410009051],
+      ["cap-10", 0.46659463828371117, 0.1493933981104443, 14.262490847475785],
       ["cap-14", 0.4608923992709079, 0.14847708339682988, 14.562694005147714],
-      ["cap-16", 0.4614235901217123, 0.14897055790674846, 14.723825918672196],
-      ["floor-0.02", 0.4622593730747873, 0.1486158010173229, 14.338066623403552],
-      ["floor-0.05", 0.4622593730747873, 0.1486158010173229, 14.338066623403552],
-      ["floor-0.12", 0.46427080798622405, 0.14898831762365747, 14.338066623403552],
-      ["spread-0.95", 0.457133100326638, 0.1471632951073544, 14.338066623403552],
-      ["spread-1.05", 0.4676351111540156, 0.15017832740904502, 14.338066623403552],
-      ["spread-1.1", 0.4728465224788286, 0.15177718178783234, 14.338066623403552],
-      ["spread-1.15", 0.4779605764045595, 0.1534073109078795, 14.338066623403552],
-      ["spread-1.2", 0.48293464231538896, 0.15505024692420374, 14.338066623403552],
-      ["spread-1.3", 0.4924340184480712, 0.15833135143277183, 14.338066623403552],
+      ["cap-16", 0.46142359012171213, 0.14897055790674846, 14.723825918672196],
+      ["floor-0.02", 0.46225937307478726, 0.1486158010173229, 14.33806662340355],
+      ["floor-0.05", 0.46225937307478726, 0.1486158010173229, 14.33806662340355],
+      ["floor-0.12", 0.46427080798622405, 0.14898831762365744, 14.33806662340355],
+      ["spread-0.95", 0.45713310032663795, 0.14716329510735435, 14.33806662340355],
+      ["spread-1.05", 0.46763511115401557, 0.15017832740904502, 14.33806662340355],
+      ["spread-1.1", 0.47284652247882863, 0.15177718178783234, 14.33806662340355],
+      ["spread-1.15", 0.4779605764045596, 0.1534073109078795, 14.33806662340355],
+      ["spread-1.2", 0.48293464231538896, 0.1550502469242037, 14.33806662340355],
+      ["spread-1.3", 0.49243401844807116, 0.1583313514327718, 14.33806662340355],
     ];
     const onTheSingleCurve = runModelSweep({
       ageGroups: groups,
@@ -371,12 +375,12 @@ describe("the research sweep of the shipped model", () => {
     expect(onTheSingleCurve.calibration.map(({ games, said, won }) => [games, said, won])).toEqual([
       [19, 0.5207122576686494, 0.8421052631578947],
       [28, 0.5766439916845914, 0.6071428571428571],
-      [18, 0.6253034990956898, 0.5],
+      [18, 0.6253034990956899, 0.5],
       [34, 0.6753987733215596, 0.5588235294117647],
       [23, 0.7253934582683942, 0.9565217391304348],
       [19, 0.768664657377895, 1],
       [30, 0.8224639446505839, 1],
-      [17, 0.8690263016530558, 1],
+      [17, 0.869026301653056, 1],
       [10, 0.9084951026866447, 1],
       [0, Number.NaN, Number.NaN],
     ]);
@@ -609,7 +613,7 @@ describe("the research sweep of the shipped model", () => {
     // The whole gap is the margin every matchup stated before the shrink, so it reads the shipped
     // margin's error as pinned on 17 November, to the digit, and `as-before` reads its own as then.
     expect(of("margin-whole").squared).toBe(14.40378798392126);
-    expect(of("as-before").squared).toBe(14.338066623403552);
+    expect(of("as-before").squared).toBe(14.33806662340355);
     expect(of("shipped").squared).not.toBe(of("margin-whole").squared);
     // A margin that is its chance's own gap, shrunk or whole, never names the other winner.
     for (const key of ["shipped", "margin-whole", "margin-shrink-0.5", "margin-shrink-2"]) {

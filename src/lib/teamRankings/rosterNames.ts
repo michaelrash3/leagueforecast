@@ -38,12 +38,20 @@ import {
  * A club made for a league team said not to be in Team Rankings (`offClubIdFor`) carries that
  * team's name and is never found by it: it is that team's alone. Nor is `not`, the club in the
  * place of a league team's pick that moved (`readPick`), which is another club of the name.
+ *
+ * Of several clubs of the name the first in `teams` is the one, which is right for an import: it
+ * writes its answer down, and the roster it reads is the one it adds to. With `byId` it is the one
+ * of the lowest id instead, for a caller that works its answer out afresh from a stored pool each
+ * time (`deriveLeagueScoutGames`): the first in the roster is another club once the same roster is
+ * stored in another order, and a league's games moved from one club of a name to the other with
+ * it, taking five games of the fixture's "Bears Baseball" from one board row to its namesake's.
  */
 export const resolveOrCreateTeam = (
   name: string,
   teams: ScoutTeam[],
   ids?: MintedIds,
-  not?: string
+  not?: string,
+  byId = false
 ): { teams: ScoutTeam[]; teamId: string } => {
   const display = cleanTeamName(name);
   const key = normalizeName(name);
@@ -62,10 +70,15 @@ export const resolveOrCreateTeam = (
       teamId: minted,
     };
   }
-  const existingIndex = teams.findIndex(
-    (team) =>
-      !team.placeholder && !isOffClubId(team.id) && team.id !== not && nameKeyOf(team) === key
-  );
+  const bearsIt = (team: ScoutTeam): boolean =>
+    !team.placeholder && !isOffClubId(team.id) && team.id !== not && nameKeyOf(team) === key;
+  let existingIndex = -1;
+  if (byId) {
+    teams.forEach((team, at) => {
+      if (!bearsIt(team)) return;
+      if (existingIndex < 0 || team.id < teams[existingIndex]!.id) existingIndex = at;
+    });
+  } else existingIndex = teams.findIndex(bearsIt);
 
   if (existingIndex >= 0) {
     const existing = teams[existingIndex]!;

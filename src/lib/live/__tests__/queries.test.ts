@@ -683,7 +683,7 @@ describe("what League Standings asks of Team Rankings, for a device that holds n
           ],
           "kind": "league.bridge",
         },
-        "rules": "1.13",
+        "rules": "1.14",
       }
     `);
   });
@@ -1596,8 +1596,10 @@ describe("what Pool health asks of the server's pool", () => {
       ["Placeholder Y", "10U 2027", 1, 1, 0],
       ["Placeholder Bulldogs", "9U 2027", 2, 0, 0],
       ["Placeholder X", "10U 2027", 2, 1, 0],
-      ["Placeholder Cubs", "9U 2027", 3, 0, 0],
-      ["Placeholder Green", "9U 2027", 4, 0, 0],
+      // These two tie on every number, and tied rows stand in the fit's order, by id, since 18
+      // December 2026 (`fitOrder.ts`); in the roster's before, which had the Cubs first.
+      ["Placeholder Green", "9U 2027", 3, 0, 0],
+      ["Placeholder Cubs", "9U 2027", 4, 0, 0],
       ["Placeholder Larks 10U", "9U 2027", 5, 1, 0],
       ["Placeholder Hawks", "9U 2027", 6, 0, 1],
     ]);

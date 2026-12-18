@@ -540,6 +540,53 @@ appearances), and its weakly connected clubs 0.55 ± 0.40 (341). Over the last f
 weeks the start cost 15-18U 0.055 ± 0.050 runs² (10,111 games). None of it reaches two
 standard errors yet.
 
+### The order a fit reads in
+
+The same pool gives the same boards however it is stored. Until 18 December 2026 (board rules 14)
+it did not: a fit read its clubs in the roster's order and its games in the order they were kept,
+and three things turned on that (`teamRankings/fitOrder.ts`). The leagues a rating starts from
+("Where a rating starts") are found by walking the clubs one at a time, so another walk finds other
+leagues. A floating-point sum depends on the order it is added in, and the solve, the recency
+weights' mean and the strength of schedule are sums over the games. And rows that tie stood as the
+roster gave them. Measured on the 300-clubs-a-page fixture, the same roster stored in another order
+moved 3,955 of 3,957 shown ratings, the furthest by 0.39 runs, and 1,359 places, one by twelve; the
+games in another order moved 3,518 ratings in their last bits.
+
+So a fit sorts both before it reads either: its clubs by id, and its games by the two clubs they
+name and then by the day, the margin, the age gap and the game's own id. Ids compare by code unit,
+not by a locale's collation, so the order is the same in every engine and language. Three more
+places read the stored order and no longer do:
+
+- A web's typical ("A club whose games stay in one small league", `opponentWeb.ts`) is read off a
+  sample once a board's games name more than 4,096 clubs. The sample was every so-manyth club as
+  the games first named them; it is every so-manyth by id. A smaller web reads every club and did
+  not move.
+- A League Standings team that neither a pick nor its schedule ties to one club is carried onto a
+  club by its name alone. Of two clubs of the name it went onto whichever the roster held first; it
+  goes onto the one of the lowest id (`resolveOrCreateTeam`, for this caller only: an import still
+  takes the first, since it writes its answer down).
+- A club that has played two levels equally often was at home at the level of its first stored
+  game; it is at home at the younger, since a squad plays up far more often than down.
+
+`boardOrder.test.ts` builds every board of the fixture from the roster and the games shuffled, each
+and both, with their weeks and rank lines, and once from a year of more clubs than the sample, and
+holds them to the boards the fixture's own order gives, to the last digit.
+
+What moved: the leagues are found in another walk, so nearly every rating moved a little. On the
+fixture's 28 boards 3,943 of 3,957 shown ratings moved, half by less than 0.0005 runs, nine in ten
+by less than 0.0075, one in a hundred by more than 0.065 and the furthest by 0.55; 283 places
+moved, none by more than five; 263 rows say their league played a different number of games
+outside itself; no board's first ten clubs changed. The starting level and the resolution the
+leagues are found at were fitted with the roster's walk and have not been measured again on the
+real pool with this one; the Monday re-measure ("Where a rating starts") reads the level against
+the boards as they are now built and opens an issue if another is clearly better.
+
+What it costs: on a made-up year of 160,000 clubs and 400,000 games the clubs' sort took 0.17 s and
+the games' 0.44 s, and the sample's sort 0.28 s of the web's 0.58 s (each the median of five, on a
+machine other jobs were sharing). Every board of the 1,100-clubs-a-page fixture (11,114 clubs,
+31,951 games) was built in 1.3 to 1.5 s with the sorts and 1.2 to 1.5 s without, the fastest of
+four runs, twice each, which is no difference the machine's own noise would not make.
+
 ### Game by game
 
 On the cloud's board a club's panel says, under each game it counted, what that game

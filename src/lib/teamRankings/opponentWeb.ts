@@ -40,6 +40,8 @@
  * rating's, as the numbers in it are a board's order and nothing a rating reads.
  */
 
+import { byCodeUnit } from "./fitOrder";
+
 /** How many games out a club's web is followed. */
 export const WEB_GAMES = 5;
 
@@ -53,10 +55,17 @@ export const WEB_CAP = 1000;
  * How many clubs the typical web is read from. A walk out to `WEB_CAP` from every club took 2.7 s on
  * a made-up web of the cloud copy's size (160,000 clubs, 400,000 games), where the year's fit takes
  * about 4 s on GitHub's runner, and a board is built after every save of the copy, with a fit for
- * each of its weeks. So the median is read off an evenly spaced sample of the clubs, in the order
- * the games name them, and a club's own web is walked only as far as the line. On three made-up
- * webs of 100,000 to 160,000 clubs, the sample's median was the whole one's and every club stood on
- * the same side of the line, and the walks took 0.2 to 1.1 s.
+ * each of its weeks. So the median is read off an evenly spaced sample of the clubs, and a club's
+ * own web is walked only as far as the line. On three made-up webs of 100,000 to 160,000 clubs, the
+ * sample's median was the whole one's and every club stood on the same side of the line, and the
+ * walks took 0.2 to 1.1 s.
+ *
+ * Evenly spaced by id. It was in the order the games first name the clubs, so the same games kept
+ * in another order drew another sample, and with it could draw another line: on a made-up web of
+ * 9,869 clubs in leagues of 2 to 140 (`fitOrder.test.ts`) one shuffle of the games read a typical
+ * web of 99 where the rest read 98. Sorting the ids for it is paid only by a web of more clubs than
+ * this, where it took 0.28 s of the web's 0.58 s on 160,000 clubs and 400,000 games (the median of
+ * five); a smaller web reads every club, as it always did, and nothing of it moved.
  */
 export const WEB_SAMPLE = 4096;
 
@@ -150,7 +159,15 @@ export const opponentWeb = (pairs: Iterable<readonly [string, string]>): Opponen
 
   const stride = Math.max(1, Math.ceil(count / WEB_SAMPLE));
   const sample: number[] = [];
-  for (let club = 0; club < count; club += stride) sample.push(walk(club, WEB_CAP));
+  if (stride === 1) for (let club = 0; club < count; club += 1) sample.push(walk(club, WEB_CAP));
+  else {
+    // Every `stride`th club by id, not by where the games first name it (`WEB_SAMPLE`).
+    const ids = [...index.keys()];
+    const byId = Array.from({ length: count }, (_, club) => club).sort((a, b) =>
+      byCodeUnit(ids[a]!, ids[b]!)
+    );
+    for (let at = 0; at < count; at += stride) sample.push(walk(byId[at]!, WEB_CAP));
+  }
   sample.sort((a, b) => a - b);
   const typical = sample.length === 0 ? 0 : sample[Math.ceil(sample.length / 2) - 1]!;
   const line = WEB_SHARE * typical;
