@@ -2197,8 +2197,27 @@ export type BracketOddsResult = {
   championOdds: Record<string, number>;
   /** Per team, the probability (0–100) of reaching the Gold Bracket final. */
   finalsOdds: Record<string, number>;
+  /**
+   * The same two for the Silver bracket, where the league plays one (`silverBracketSize`): per
+   * team, the probability (0–100) of landing below the cut and winning that bracket, or reaching
+   * its final. Absent where there is no Silver bracket to win, so nothing is printed for one.
+   */
+  silver?: { championOdds: Record<string, number>; finalsOdds: Record<string, number> };
   iterations: number;
 };
+
+/**
+ * How many teams the Silver bracket takes: everyone below the Gold cut, in a league that has a
+ * cut. An all-in league has every team in the one bracket and a league with no postseason has no
+ * bracket at all, where "everyone below the cut" would otherwise be the whole league. One rule for
+ * the bracket drawn on the page, the season's summary and the title odds, so the odds are never
+ * for a bracket the page does not show.
+ */
+export const silverBracketSize = (
+  settings: Pick<Settings, "postseasonFormat">,
+  teamCount: number,
+  cutoff: number
+): number => (settings.postseasonFormat === "cut" ? Math.max(0, teamCount - cutoff) : 0);
 
 // Play out a single seeded bracket among `entrants` (already in seed order), drawing each game
 // from the model's win probability with the shared PRNG. Returns the champion and both finalists.
@@ -2224,12 +2243,32 @@ const playedWinner = <T>(log: GameLog | undefined, top: T, bottom: T): T | null 
   return topRuns > bottomRuns ? top : bottom;
 };
 
+/**
+ * The league as it stands at one season's end, for the model to read both sides of a bracket game
+ * from. A bracket game is drawn, not booked, so the league behind it is the same for every round
+ * and for both brackets: worked out once a season, by whichever bracket first has a game to draw.
+ */
+type SeasonEnd = { teams: Team[]; byId: Map<string, Team>; tally: LeagueTally };
+
+const seasonEndOf = (byId: Map<string, Team>, settings: Settings): (() => SeasonEnd) => {
+  let end: SeasonEnd | undefined;
+  return () => {
+    if (!end) {
+      const teams = [...byId.values()];
+      end = { teams, byId, tally: leagueTallyOf(teams, settings) };
+    }
+    return end;
+  };
+};
+
 const simulateBracketRun = (
   entrants: Team[],
-  byId: Map<string, Team>,
+  seasonEnd: () => SeasonEnd,
   settings: Settings,
   random: () => number,
-  played: Record<string, GameLog> = {}
+  played: Record<string, GameLog> = {},
+  /** What the bracket's kept scores are filed under: `bracket`, or `silver-bracket`. */
+  idPrefix = "bracket"
 ): { championId: string | null; finalistIds: string[] } => {
   if (entrants.length < 2) {
     const only = entrants[0]?.id ?? null;
@@ -2238,10 +2277,7 @@ const simulateBracketRun = (
 
   const size = bracketNextPowerOfTwo(entrants.length);
   const totalRounds = Math.log2(size);
-  // The league as it stands at season's end, for the model to read both sides from.
-  const allTeams = [...byId.values()];
-  // A bracket game is drawn, not booked, so the league behind it is the same for every round.
-  const tally = leagueTallyOf(allTeams, settings);
+  const { teams: allTeams, byId, tally } = seasonEnd();
   /**
    * Each slot carries the seed that is standing in it, not just the team.
    *
@@ -2269,7 +2305,7 @@ const simulateBracketRun = (
       const bottom = slots[game + 1] ?? null;
       const decided =
         top && bottom
-          ? playedWinner(played[`bracket-r${round + 1}-g${game / 2 + 1}`], top, bottom)
+          ? playedWinner(played[`${idPrefix}-r${round + 1}-g${game / 2 + 1}`], top, bottom)
           : null;
       if (decided) {
         next.push(decided);
@@ -2302,11 +2338,12 @@ export const simulateBracketOdds = (
   cutoff: number,
   settings: Settings,
   /**
-   * The Gold bracket's scores as kept (`bracketLogs`). A game already played is taken as it ended
-   * rather than drawn again, so a team knocked out has no title odds left and the champion has
-   * them all. Read only once the regular season has no games left, on the schedule or owed beyond
-   * it: the bracket is played on the final table, so only then is each slot sure to hold the team
-   * its score was kept for.
+   * Both brackets' scores as kept (`bracketLogs`), the Gold bracket's under `bracket-…` and the
+   * Silver's under `silver-bracket-…`. A game already played is taken as it ended rather than
+   * drawn again, so a team knocked out has no title odds left and the champion has them all. Read
+   * only once the regular season has no games left, on the schedule or owed beyond it: a bracket
+   * is played on the final table, so only then is each slot sure to hold the team its score was
+   * kept for.
    */
   bracketLogs: Record<string, GameLog> = {}
 ): BracketOddsResult => {
@@ -2314,15 +2351,31 @@ export const simulateBracketOdds = (
   const seedCounts: Record<string, number[]> = {};
   const championCounts: Record<string, number> = {};
   const finalsCounts: Record<string, number> = {};
+  const silverChampionCounts: Record<string, number> = {};
+  const silverFinalsCounts: Record<string, number> = {};
   teams.forEach((team) => {
     seedCounts[team.id] = new Array(teamCount).fill(0);
     championCounts[team.id] = 0;
     finalsCounts[team.id] = 0;
+    silverChampionCounts[team.id] = 0;
+    silverFinalsCounts[team.id] = 0;
   });
 
   const random = makeRandom(hashSeed(`${seedText}::bracket`));
   const rankOptions = rankOptionsFromSettings(settings);
   const bracketCutoff = Math.max(0, Math.min(cutoff, teamCount));
+  /*
+   * The Silver bracket is played out in the same seasons as the Gold one, on the same final table,
+   * and its games are drawn from a stream of their own. On the Gold bracket's stream every Silver
+   * game would have moved each draw after it, the next season's games among them, and the Gold
+   * odds with them; on its own, the Gold bracket's seasons and games are the ones they were before
+   * the Silver bracket was drawn at all, to the digit (pinned in `simBracketSilver.test.ts`).
+   *
+   * Fewer than two teams below the cut is no bracket: the page draws none ("Not enough Silver
+   * teams"), and odds of winning it would be the odds of finishing last.
+   */
+  const silverPlays = silverBracketSize(settings, teamCount, bracketCutoff) >= 2;
+  const silverRandom = silverPlays ? makeRandom(hashSeed(`${seedText}::silver-bracket`)) : random;
   const owed = owedPlay(teams, remaining, settings);
   const played = remaining.length === 0 && !owed ? bracketLogs : {};
   const draws = seasonDraws(teams, settings, random);
@@ -2340,10 +2393,11 @@ export const simulateBracketOdds = (
       }
     });
 
+    const seasonEnd = seasonEndOf(byId, settings);
     const entrants = finalRanking.slice(0, bracketCutoff);
     const { championId, finalistIds } = simulateBracketRun(
       entrants,
-      byId,
+      seasonEnd,
       settings,
       random,
       played
@@ -2352,19 +2406,48 @@ export const simulateBracketOdds = (
     finalistIds.forEach((id) => {
       finalsCounts[id] = (finalsCounts[id] ?? 0) + 1;
     });
+
+    if (silverPlays) {
+      const silver = simulateBracketRun(
+        finalRanking.slice(bracketCutoff),
+        seasonEnd,
+        settings,
+        silverRandom,
+        played,
+        "silver-bracket"
+      );
+      if (silver.championId)
+        silverChampionCounts[silver.championId] =
+          (silverChampionCounts[silver.championId] ?? 0) + 1;
+      silver.finalistIds.forEach((id) => {
+        silverFinalsCounts[id] = (silverFinalsCounts[id] ?? 0) + 1;
+      });
+    }
   }
 
   const denominator = Math.max(1, iterations);
   const seedDistribution: Record<string, number[]> = {};
   const championOdds: Record<string, number> = {};
   const finalsOdds: Record<string, number> = {};
+  const silverChampionOdds: Record<string, number> = {};
+  const silverFinalsOdds: Record<string, number> = {};
   teams.forEach((team) => {
     seedDistribution[team.id] = (seedCounts[team.id] ?? []).map(
       (count) => (count / denominator) * 100
     );
     championOdds[team.id] = ((championCounts[team.id] ?? 0) / denominator) * 100;
     finalsOdds[team.id] = ((finalsCounts[team.id] ?? 0) / denominator) * 100;
+    silverChampionOdds[team.id] = ((silverChampionCounts[team.id] ?? 0) / denominator) * 100;
+    silverFinalsOdds[team.id] = ((silverFinalsCounts[team.id] ?? 0) / denominator) * 100;
   });
 
-  return { seedDistribution, championOdds, finalsOdds, iterations: denominator };
+  return {
+    seedDistribution,
+    championOdds,
+    finalsOdds,
+    ...(silverPlays
+      ? { silver: { championOdds: silverChampionOdds, finalsOdds: silverFinalsOdds } }
+      : {}),
+    iterations: denominator,
+  };
 };

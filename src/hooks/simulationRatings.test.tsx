@@ -91,6 +91,9 @@ describe("simulated odds after only the ratings change", () => {
     await waitFor(() =>
       expect(result.current.bracketOdds.championOdds).toEqual(expected.championOdds)
     );
+    // The Silver bracket's odds, of the two teams below this cut, come back with the Gold's.
+    expect(expected.silver).toBeDefined();
+    expect(result.current.bracketOdds.silver).toEqual(expected.silver);
   });
 
   it("are simulated again, for each point of the trend", async () => {

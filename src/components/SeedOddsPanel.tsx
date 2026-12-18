@@ -7,10 +7,79 @@ type SeedTeam = { id: string; name: string };
 
 const pct = (value: number) => `${Math.round(value)}%`;
 
+/** The teams with any chance at a bracket's title, likeliest first: at most eight of them. */
+const titleRows = (
+  teams: SeedTeam[],
+  odds: { championOdds: Record<string, number>; finalsOdds: Record<string, number> } | undefined
+) =>
+  odds
+    ? teams
+        .map((team) => ({
+          team,
+          champion: odds.championOdds[team.id] ?? 0,
+          finals: odds.finalsOdds[team.id] ?? 0,
+        }))
+        .filter((row) => row.champion > 0 || row.finals > 0)
+        .sort((a, b) => b.champion - a.champion || b.finals - a.finals)
+        .slice(0, 8)
+    : [];
+
+/**
+ * One bracket's title odds: each team's chance of winning it, as a bar against the favourite's,
+ * and of reaching its final. The Gold bracket's and the Silver's are the same list twice, the
+ * Silver's bar in the slate the page uses for everything below the cut.
+ */
+function TitleOdds({
+  heading,
+  rows,
+  barClassName,
+}: {
+  heading: string;
+  rows: ReturnType<typeof titleRows>;
+  barClassName: string;
+}) {
+  if (rows.length === 0) return null;
+  const top = rows[0]?.champion ?? 0;
+  return (
+    <div className="mb-6">
+      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+        {heading}
+      </div>
+      <ul className="space-y-2" aria-label={heading}>
+        {rows.map((row) => (
+          <li key={row.team.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {/* Wide enough for a club's name on one line, and wrapped where it is longer: at
+                112px and cut, six of the demo's eight read "Lakeside Lege…" beside a bar a
+                thousand pixels long. */}
+            <span className="basis-full text-sm font-bold wrap-break-word sm:w-44 sm:shrink-0 sm:basis-auto text-slate-800 dark:text-slate-200">
+              {displayName(row.team.name)}
+            </span>
+            <div className="relative h-5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+              <div
+                className={`h-full rounded-full ${barClassName}`}
+                style={{
+                  width: `${top > 0 ? Math.max(2, (row.champion / top) * 100) : 0}%`,
+                }}
+              />
+            </div>
+            <span className="w-12 shrink-0 text-right text-sm font-bold text-slate-900 dark:text-slate-100">
+              {pct(row.champion)}
+            </span>
+            <span className="w-20 shrink-0 text-right text-xs font-bold text-slate-500 dark:text-slate-400">
+              {pct(row.finals)} final
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /**
  * Championship + seed-distribution odds from the Monte Carlo bracket sim. Unlike the single
  * deterministic bracket projection, this answers "how likely is each team to earn each seed and
- * win it all" across thousands of simulated seasons and brackets.
+ * win it all" across thousands of simulated seasons and brackets: the Gold bracket's title, and
+ * the Silver bracket's where the league plays one (`BracketOddsResult.silver`).
  */
 export function SeedOddsPanel({
   teams,
@@ -23,25 +92,12 @@ export function SeedOddsPanel({
   cutoff: number;
   cardClassName: string;
 }) {
-  const championRows = useMemo(
-    () =>
-      teams
-        .map((team) => ({
-          team,
-          champion: bracketOdds.championOdds[team.id] ?? 0,
-          finals: bracketOdds.finalsOdds[team.id] ?? 0,
-        }))
-        .filter((row) => row.champion > 0 || row.finals > 0)
-        .sort((a, b) => b.champion - a.champion || b.finals - a.finals)
-        .slice(0, 8),
-    [teams, bracketOdds]
-  );
+  const championRows = useMemo(() => titleRows(teams, bracketOdds), [teams, bracketOdds]);
+  const silverRows = useMemo(() => titleRows(teams, bracketOdds.silver), [teams, bracketOdds]);
 
   const seedColumns = useMemo(() => teams.map((_, index) => index + 1), [teams]);
 
   if (bracketOdds.iterations === 0) return null;
-
-  const topChampion = championRows[0]?.champion ?? 0;
 
   return (
     <section className={`${cardClassName} p-5`} aria-label="Championship and seed odds">
@@ -51,43 +107,21 @@ export function SeedOddsPanel({
         </h3>
         <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
           Monte Carlo bracket over {bracketOdds.iterations} simulated seasons — the chance each team
-          lands each seed, reaches the final, and wins the Gold Bracket.
+          lands each seed, reaches the final, and wins the Gold Bracket
+          {bracketOdds.silver ? ", or lands below the cut and wins the Silver Bracket" : ""}.
         </p>
       </div>
 
-      {championRows.length > 0 && (
-        <div className="mb-6">
-          <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            Title odds
-          </div>
-          <ul className="space-y-2">
-            {championRows.map((row) => (
-              <li key={row.team.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                {/* Wide enough for a club's name on one line, and wrapped where it is longer: at
-                    112px and cut, six of the demo's eight read "Lakeside Lege…" beside a bar a
-                    thousand pixels long. */}
-                <span className="basis-full text-sm font-bold wrap-break-word sm:w-44 sm:shrink-0 sm:basis-auto text-slate-800 dark:text-slate-200">
-                  {displayName(row.team.name)}
-                </span>
-                <div className="relative h-5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                  <div
-                    className="h-full rounded-full bg-blue-500"
-                    style={{
-                      width: `${topChampion > 0 ? Math.max(2, (row.champion / topChampion) * 100) : 0}%`,
-                    }}
-                  />
-                </div>
-                <span className="w-12 shrink-0 text-right text-sm font-bold text-slate-900 dark:text-slate-100">
-                  {pct(row.champion)}
-                </span>
-                <span className="w-20 shrink-0 text-right text-xs font-bold text-slate-500 dark:text-slate-400">
-                  {pct(row.finals)} final
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <TitleOdds
+        heading={bracketOdds.silver ? "Gold title odds" : "Title odds"}
+        rows={championRows}
+        barClassName="bg-blue-500"
+      />
+      <TitleOdds
+        heading="Silver title odds"
+        rows={silverRows}
+        barClassName="bg-slate-400 dark:bg-slate-500"
+      />
 
       <div>
         <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">

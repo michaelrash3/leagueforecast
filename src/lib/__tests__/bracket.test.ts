@@ -4,6 +4,9 @@ import { buildDemoSeason } from "../demoSeason";
 import { calculateTeams, predictGame, rankOptionsFromSettings, rankTeams } from "../sim";
 import { DEFAULT_SETTINGS, type GameLog, type Team } from "../types";
 
+/** The day the demo is loaded on, which dates its rounds: the one its fixed table was written for. */
+const DEMO_DAY = "2026-05-03";
+
 const team = (id: string, rank: number, tpi: number, games = 0): Team => ({
   id,
   name: id,
@@ -158,7 +161,7 @@ describe("buildBracketProjection", () => {
   });
 
   it("picks no team the model gives the worse chance, on the demo season at every stage", () => {
-    const { teams, matchups, logs, settings } = buildDemoSeason();
+    const { teams, matchups, logs, settings } = buildDemoSeason(DEMO_DAY);
     const finals = matchups.filter((game) => logs[game.id]?.isFinal);
     let projected = 0;
     for (let played = 0; played <= finals.length; played += 1) {

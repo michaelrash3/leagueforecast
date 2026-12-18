@@ -1,13 +1,20 @@
 /*
- * Back closes a club's sheet (`ClubSheet`), as it closes a sheet in any app on a phone: opening one
- * adds a history entry, the page's own URL marked `clubSheet`, and leaving that entry closes it.
+ * Back closes a sheet over the page, as it closes one in any app on a phone: a club's in Team
+ * Rankings (`ClubSheet`) and a team's panel in League Standings (`TeamDrawer`). Opening one adds a
+ * history entry marked `clubSheet`, and leaving that entry closes it.
  *
- * The entry is added as the club is opened, in the click, never from an effect: React's strict mode
- * mounts an effect twice in development, and an entry added and taken away again by it would leave
- * the history out of step with the sheet. A sheet closed by its own controls is shut at once by the
- * page, and the entry it added is then taken back with `history.back()`, whose popstate is this
- * module's own and is let pass; a sheet opened again before that lands is given its entry once it
- * has.
+ * The entry is added as the sheet is opened, in the click, never from an effect: React's strict
+ * mode mounts an effect twice in development, and an entry added and taken away again by it would
+ * leave the history out of step with the sheet. A sheet closed by its own controls is shut at once
+ * by the page, and the entry it added is then taken back with `history.back()`, whose popstate is
+ * this module's own and is let pass; a sheet opened again before that lands is given its entry once
+ * it has.
+ *
+ * The two pages hear the reader's Back differently, because only one of them has the sheet in its
+ * address. A club's sheet is in no address, so it says how it shuts while it is on screen
+ * (`holdClubSheet`). A team's panel is, as `?team=`: its entry is added under that address, and
+ * League Standings follows the team an entry names on every Back and Forward, this module's own
+ * excepted (`leavingClubSheet`).
  */
 
 /** The key the sheet's history entry carries. */
@@ -22,10 +29,10 @@ const marked = (): boolean => {
   );
 };
 
-const mark = (): void => {
+const mark = (href: string = window.location.href): void => {
   const state: unknown = window.history.state;
   const kept = typeof state === "object" && state !== null ? state : {};
-  window.history.pushState({ ...kept, [CLUB_SHEET_MARK]: true }, "", window.location.href);
+  window.history.pushState({ ...kept, [CLUB_SHEET_MARK]: true }, "", href);
 };
 
 /** The open sheet's way to shut, while one is open (`useClubSheetBack`). */
@@ -34,6 +41,8 @@ let shutOpen: (() => void) | null = null;
 let popping = false;
 /** A sheet opened while that was on its way, whose entry is added once it lands. */
 let markAfterPop = false;
+/** The address that entry is added under, where the sheet has one of its own. */
+let hrefAfterPop: string | undefined;
 let listening = false;
 
 const heard = (): void => {
@@ -41,7 +50,7 @@ const heard = (): void => {
     popping = false;
     if (markAfterPop) {
       markAfterPop = false;
-      mark();
+      mark(hrefAfterPop);
     }
     return;
   }
@@ -49,28 +58,51 @@ const heard = (): void => {
   if (!marked()) shutOpen?.();
 };
 
-/** Called as a club is opened from the page: adds the entry Back closes the sheet by. */
-export const markClubSheet = (): void => {
+/*
+ * Heard from the first entry added or taken back. Taking one back has to listen too: a page loaded
+ * again on a sheet's entry has the entry and has added none, and its own `history.back()`, never
+ * heard to land, was waited for by every sheet opened after it.
+ */
+const listen = (): void => {
+  if (listening) return;
+  listening = true;
+  window.addEventListener("popstate", heard);
+};
+
+/**
+ * Called as a sheet is opened from the page: adds the entry Back closes the sheet by, under `href`
+ * where the sheet has an address of its own and the page's otherwise.
+ */
+export const markClubSheet = (href?: string): void => {
   if (typeof window === "undefined") return;
-  if (!listening) {
-    listening = true;
-    window.addEventListener("popstate", heard);
-  }
-  if (popping) markAfterPop = true;
-  else if (!marked()) mark();
+  listen();
+  if (popping) {
+    markAfterPop = true;
+    hrefAfterPop = href;
+  } else if (!marked()) mark(href);
 };
 
 /**
  * Called as the page shuts a sheet by its own controls (Close, Esc, the shade around it): the entry
  * it added is taken back, so Back then leaves the page as it would have before the sheet opened.
+ *
+ * A sheet opened and shut again while the last one's entry is still being taken back is owed no
+ * entry: it was given one when that landed, over a page with no sheet on it.
  */
 export const leftClubSheet = (): void => {
-  if (typeof window === "undefined" || popping) return;
+  if (typeof window === "undefined") return;
   markAfterPop = false;
-  if (!marked()) return;
+  if (popping || !marked()) return;
+  listen();
   popping = true;
   window.history.back();
 };
+
+/**
+ * Whether a `history.back()` of this module's own is still on its way: the page shut the sheet
+ * itself, so a page that follows its history has nothing to follow in the popstate it lands with.
+ */
+export const leavingClubSheet = (): boolean => popping;
 
 /** The sheet on screen says how it shuts, for as long as it is on screen. */
 export const holdClubSheet = (shut: () => void): (() => void) => {
@@ -80,9 +112,15 @@ export const holdClubSheet = (shut: () => void): (() => void) => {
   };
 };
 
-/** Only for tests: forgets a `history.back()` still on its way and the sheet held. */
+/**
+ * Only for tests: forgets a `history.back()` still on its way, the sheet held and that anything is
+ * listened for, which is this module as a page loaded afresh has it.
+ */
 export const forgetClubSheetHistory = (): void => {
   popping = false;
   markAfterPop = false;
+  hrefAfterPop = undefined;
   shutOpen = null;
+  if (listening && typeof window !== "undefined") window.removeEventListener("popstate", heard);
+  listening = false;
 };

@@ -119,6 +119,21 @@ describe("a club's sheet", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("is owed no entry when opened and shut again before the last close's Back has landed", async () => {
+    render(<Board />);
+    await userEvent.click(screen.getByRole("button", { name: "Open Aces" }));
+    act(() => {
+      const close = screen.getByRole("button", { name: "Close" });
+      close.click();
+      screen.getByRole("button", { name: "Open Aces" }).click();
+      close.click();
+    });
+    await settled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Given one when the Back landed, it sat over a page with no sheet on it.
+    expect(markedNow()).toBe(false);
+  });
+
   it("keeps Tab inside, and leaves an Esc a box inside has used alone", async () => {
     render(<Board />);
     await userEvent.click(screen.getByRole("button", { name: "Open Aces" }));

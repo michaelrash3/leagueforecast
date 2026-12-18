@@ -125,6 +125,23 @@ to play went to the underdog, in 123 of 266 brackets; the other 143 brackets are
 as they were, game for game. The title odds never read the drawn bracket's picks and are
 unchanged: they play the bracket out, which is where an upset's chance is counted.
 
+The Silver bracket has title odds of its own in a league with a cut. Only the Gold
+bracket was played out, so a team below the cut had a seed and a drawn bracket and no
+chance printed at anything. Each simulated season now seats the teams it left below
+the cut in the Silver bracket (`silverBracketSize`, the rule the drawn bracket and the
+season's summary use) and plays that out as it plays the Gold one, the better seed at
+home and a game with a kept score (`silver-bracket-r1-g1`) taken as it ended once the
+regular season has nothing left. The Forecast's Brackets section lists them under the
+Gold bracket's, **Silver title odds** beneath **Gold title odds**: a team's chance of
+landing below the cut and winning the Silver bracket, and of reaching its final. One
+team below the cut is no bracket and gets no odds, as the page draws none for it, and
+neither does an all-in league or one with no postseason. The Silver games draw from a
+random stream of their own, keyed to the same seed, so the Gold bracket's odds are the
+ones they were to the digit: pinned on an eight-team season before the change, with
+the cut at four and at five, half played and finished. On a twelve-team double round
+robin cut at six, 4,000 seasons took about 234 ms where they took 211 with 54 games to
+play, and 102 ms where they took 85 with none, in the worker either way.
+
 ## Playoff machine
 
 "If we beat the Bears and the Comets lose, where are we?" The Forecast tab has a
@@ -405,6 +422,21 @@ of KY's clubs". Not a place among the state's leagues, the owner's ask of 27 Oct
 nothing in the pool says which other leagues there are: a league is what its season names, and
 the groups the fit finds by who played whom are not leagues (the Longhorns' league of 8 was a
 group of 60 to the fit). Nothing more is read or published for it.
+
+## A team's panel, and Back
+
+**Back closes a team's panel.** Opening a team from a table adds a history entry
+under the panel's address, `?team=`, so Back lands on the page as it was, Forward
+opens the panel again, and a reload on it comes back to the panel. On a phone Back
+is how a sheet is put away, and here it left the app with the panel still open.
+It is the entry a club's sheet in Team Rankings adds (`clubSheetHistory.ts`), and
+League Standings follows the team an entry names on every Back and Forward.
+
+Close, Esc and the shade beside the panel take that entry back, so the next Back
+leaves the page as it would have before the panel opened. A panel a link opened
+adds none: its team is in the entry the link made, and Back leaves as it left the
+link. So does another team opened from inside a panel, which is written over the
+entry the panel is on.
 
 ## Games in playing order
 
