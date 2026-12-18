@@ -283,7 +283,9 @@ const steady = (boards: PageBoard[]) =>
 // Re-taken under board rules 12 on 18 November 2026, on Node 22 and Node 24 (254d394a and 20eddb03
 // before), and under 13 on 21 November 2026 (de67370b and e415890c before, which the boards read
 // again with the rows' `ratingVariance` taken off, and so every margin the whole gap).
-const DIGIT_PINS: Record<string, string> = { "12.4": "2d5456b4", "13.6": "32447c1d" };
+// Re-taken under 14 on 18 December 2026, on Node 24 alone (32447c1d before): Node 22's boards
+// under 14 were not drawn, so its pin (2d5456b4 under 13) is gone and it keeps the steady one.
+const DIGIT_PINS: Record<string, string> = { "13.6": "c6e21058" };
 const engine = (globalThis as { process?: { versions?: { v8?: string } } }).process?.versions?.v8;
 const english = new Intl.Collator().resolvedOptions().locale.startsWith("en");
 const digitPin = english ? DIGIT_PINS[(engine ?? "").split(".").slice(0, 2).join(".")] : undefined;
@@ -855,6 +857,15 @@ describe("the boards a server builds", BUILDS_EVERY_BOARD, () => {
      * (`matchupMarginShare`), which moves The Weekly's game of the week as it states one and no
      * row: each row gains the year's variance (`ratingVariance`), which these pins leave out, so
      * its steady boards are 12's.
+     * 14 has a fit read its clubs and games in an order of its own (`fitOrder.ts`), so the leagues
+     * the ratings start from are found by walking the clubs by id where they were walked in the
+     * roster's order: nearly every rating of the fixture moves (3,943 of 3,957, the furthest by
+     * 0.55 runs), so its steady boards are its own. With every club started at average there are
+     * no leagues to find and only the last bits of the sums move, which the millionth does not
+     * reach: of the 3,955 rows of those boards no number moved, and 3,839 name the piece of the
+     * schedule they stand in (`componentId`) by another of its clubs, a piece being named after
+     * the club the joining of its games ends on, which the order they are read in decides. So the
+     * two pins below are re-taken for that name alone, from 8c77277e and 5279835f.
      */
     const RULES_PINS: Record<number, string> = {
       1: "a2c59173",
@@ -870,13 +881,14 @@ describe("the boards a server builds", BUILDS_EVERY_BOARD, () => {
       11: "46996e9c",
       12: "eac43e77",
       13: "eac43e77",
+      14: "08566ed3",
     };
     expect(fingerprint(steady(builtBoards(stored())))).toBe(RULES_PINS[BOARD_RULES]);
     starts.off = true;
     try {
-      expect(fingerprint(steady(builtBoards(stored())))).toBe("8c77277e");
+      expect(fingerprint(steady(builtBoards(stored())))).toBe("d6b3f7ce");
       expect(fingerprint(steady(builtBoards({ ...stored(), autoRemoved: NO_REMOVALS })))).toBe(
-        "5279835f"
+        "2c5b1da6"
       );
     } finally {
       starts.off = false;

@@ -293,7 +293,12 @@ describe("the re-measure's answer on the seeded fixture, pinned", () => {
     // Taken when the re-measure was written, on 17 October 2026, and again on 18 November 2026,
     // when the ridge fell to half a game (`SCOUT_SHRINKAGE`) and a league's start came to weigh
     // less: 479 games in the four weeks to 14 April 2027, too few to read a level to better than a
-    // run and a half (a run and a third on the ridge of 1.5).
+    // run and a half (a run and a third on the ridge of 1.5). Moved on purpose on 18 December 2026,
+    // when a fit came to read its clubs and games in its own order (`fitOrder.ts`) and its
+    // communities were drawn on that walk: the level read 0.4694097978203704 on an error of
+    // 1.4367817584283382, the four weeks -0.4995477642005628, 0.29844603964693767,
+    // 0.6285719314116935 and 1.8310178002924997, and the paired reading -0.006834305913631655 on
+    // 0.011060963722047077. Each moved by less than its own error; the games and clusters did not.
     const fixture = poolFixture({ seed: 7, clubsPerPage: 300 });
     const check = compareClosedLevels(
       "ag_10u_2027",
@@ -302,15 +307,15 @@ describe("the re-measure's answer on the seeded fixture, pinned", () => {
       fixture.ageGroups,
       FIXTURE_TODAY
     )!;
-    expect(check.level!).toBeCloseTo(0.4694097978203704, 9);
-    expect(check.standardError!).toBeCloseTo(1.4367817584283382, 9);
+    expect(check.level!).toBeCloseTo(0.1035818222727016, 9);
+    expect(check.standardError!).toBeCloseTo(1.4165851527281341, 9);
     expect([check.games, check.clusters]).toEqual([479, 335]);
     expect(check.weeks.map((week) => week.games)).toEqual([139, 68, 129, 143]);
-    [-0.4995477642005628, 0.29844603964693767, 0.6285719314116935, 1.8310178002924997].forEach(
+    [-0.7051330955570403, -0.1630036548228818, 0.28005043523587336, 1.328226541714317].forEach(
       (level, at) => expect(check.weeks[at]!.level!).toBeCloseTo(level, 9)
     );
-    expect(check.paired!.by).toBeCloseTo(-0.006834305913631655, 9);
-    expect(check.paired!.standardError).toBeCloseTo(0.011060963722047077, 9);
+    expect(check.paired!.by).toBeCloseTo(-0.0076835582130987175, 9);
+    expect(check.paired!.standardError).toBeCloseTo(0.009374636600579404, 9);
     expect(check.paired!.samples).toBe(479);
     expect(check.better).toBe(false);
   });

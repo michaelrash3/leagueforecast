@@ -179,8 +179,9 @@ describe("League Standings starts on the boards", () => {
     // ahead here is a league game, so none carries a start onto its board (the next test's do).
     expect(withStarts).toStrictEqual(boardsOf(untimed(timed())));
     // Under board rules 12 (18 November 2026) every rating moved, so every board did too: aa8e91c9
-    // under 11.
-    expect(fingerprint(steady(withStarts))).toBe("b6a62d61");
+    // under 11. Under 14 (18 December 2026) nearly every one moved again, the leagues they start
+    // from found by walking the clubs by id (`fitOrder.ts`): b6a62d61 under 13.
+    expect(fingerprint(steady(withStarts))).toBe("f78a4d0d");
     // 28 boards with a week, naming 22 streaks and 9 games ahead between them.
     const weeks = steadyWeeks(withStarts);
     expect(weeks.flatMap(({ weekly }) => weekly?.streaks ?? [])).toHaveLength(22);

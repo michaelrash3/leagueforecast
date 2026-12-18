@@ -39,7 +39,9 @@
  *
  * Every number here is a count or a sum of counts, and the one division of each comparison is
  * taken in one fixed order, so the communities are the same on every engine and whatever order
- * the games come in: nodes are visited in the order given, which is the fit's roster order.
+ * the games come in: nodes are visited in the order given, which is the fit's own, by id
+ * (`teamRankings/fitOrder.ts`). It was the roster's until 18 December 2026, and the same pool
+ * stored in another order found other communities.
  */
 
 /**
@@ -264,7 +266,7 @@ const louvain = (graph: Graph, resolution: number, total: number): Int32Array =>
 };
 
 /**
- * The communities of a schedule: `ids` the fit's nodes in its roster order, `pairs` its rated
+ * The communities of a schedule: `ids` the fit's nodes in the fit's order, `pairs` its rated
  * games, one pair a game, and `pieces` the schedule's connected pieces (`scheduleComponents`) over
  * the same two, so an island here is exactly a row that is not `comparable`.
  *

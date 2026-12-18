@@ -25,8 +25,8 @@ import type { TeamBase } from "../types";
  * localStorage as it went. The seasons now arrive through `readSeason`, the one thing a browser and
  * a server read differently: the page hands it the storage loaders, a server the cloud copy's
  * `league` part. Nothing else moved, and the order of every walk is the order it was, because the
- * digits depend on it (`fitScoutYear` keeps its nodes in roster order and sums its games in pool
- * order) and so do the ids minted for league teams.
+ * ids minted for league teams depend on it. The digits did too until 18 December 2026, when a fit
+ * came to put its clubs and games in an order of its own (`teamRankings/fitOrder.ts`).
  */
 
 /** One League Standings season's data, as `readSeason` hands it over. */

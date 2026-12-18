@@ -70,8 +70,8 @@ was a loss. A club's web of games is every club it played, every club those
 played, and so on, five games out (`teamRankings/opponentWeb.ts`). A board lists a
 club whose web reaches fewer than a tenth of the typical club's after every club
 whose web reaches that many, each part in rating order. The typical web is the
-median over the clubs the board's games name, read off an evenly spaced sample of
-4,096 of them, so the line grows with the season: on the cloud copy it was one to
+median over the clubs the board's games name, read off a sample of 4,096 of them
+spaced evenly by id ("The order a fit reads in"), so the line grows with the season: on the cloud copy it was one to
 three clubs on the first, eighth and fifteenth of September and 58 by 26 October,
 when the typical web reached 580 and the Longhorns' 39. Ratings, odds and every
 matchup are untouched; only the order and the numbers beside it move. Measured on

@@ -29,10 +29,13 @@ const { teams, games, ageGroups } = fixture;
 const SPANS: ReadonlyArray<SeasonSegment | undefined> = [undefined, "fall", "spring"];
 const isClub = (team: ScoutTeam) => !team.placeholder && !team.nameOnly;
 
-/** Two of the 10U ratings below to the last digit, by the V8 version that drew them. */
+/**
+ * Two of the 10U ratings below to the last digit, by the V8 version that drew them. Node 22's
+ * (V8 12.4) were dropped on 18 December 2026, when the ratings moved and only Node 24 was at hand
+ * to draw them again; an engine not listed is held to thirteen places.
+ */
 const LAST_PLACE: Record<string, readonly [number, number]> = {
-  "12.4": [-1.0229897499342417, -2.110335791976872],
-  "13.6": [-1.022989749934242, -2.1103357919768713],
+  "13.6": [-1.0228703331159557, -2.1120061176314695],
 };
 
 describe("a year's fit", () => {
@@ -65,16 +68,22 @@ describe("a year's fit", () => {
      * 26 games from −0.8675, −2.1121 and −2.6958, the discount now cutting the first by 1.07 and
      * lifting the others by 0.14 and 0.79. Now the first two round apart on Node 22 and Node 24,
      * measured on both that day, and the third does not.
+     *
+     * Moved on purpose again on 18 December 2026, when a fit came to read its clubs and games in
+     * its own order and its communities were drawn on that walk (board rules 14, `fitOrder.ts`):
+     * the centre from 0.8990038542430315, and the clubs of 1, 5 and 26 games from
+     * −1.022989749934242, −2.1103357919768713 and −2.7566281201650407, which is by 0.0001, 0.0017
+     * and 0.0030 runs.
      */
-    expect(fit.middle).toBe(0.8990038542430315);
+    expect(fit.middle).toBe(0.8990921021755629);
     const shown = (teamId: string) =>
       fit.confident(fit.adjusted.ratings.get(teamId) ?? 0, fit.effective.get(teamId) ?? 0);
-    expect(shown("S-10u_2027-0246")).toBe(-2.7566281201650407);
+    expect(shown("S-10u_2027-0246")).toBe(-2.75364994155266);
     const engine = (globalThis as { process?: { versions?: { v8?: string } } }).process?.versions
       ?.v8;
     const lastPlace = LAST_PLACE[(engine ?? "").split(".").slice(0, 2).join(".")];
-    expect(shown("S-10u_2027-0245")).toBeCloseTo(-1.02298974993424, 13);
-    expect(shown("S-10u_2027-0182")).toBeCloseTo(-2.11033579197687, 13);
+    expect(shown("S-10u_2027-0245")).toBeCloseTo(-1.02287033311596, 13);
+    expect(shown("S-10u_2027-0182")).toBeCloseTo(-2.11200611763147, 13);
     if (lastPlace) {
       expect(shown("S-10u_2027-0245")).toBe(lastPlace[0]);
       expect(shown("S-10u_2027-0182")).toBe(lastPlace[1]);
@@ -89,13 +98,20 @@ describe("a year's fit", () => {
     expect(fit.middle).not.toBe(discountMiddle(scale));
   });
 
-  it("keeps the very games it was handed, not a copy of them", () => {
+  it("keeps the very games it was handed, not copies of them, in the order it read them", () => {
     const rated = scoutRatingGames(page, teams, games, ageGroups, undefined, FIXTURE_TODAY);
     const again = fitScoutYear(scoutFitYear(page, ageGroups), teams, games, rated, ageGroups);
-    expect(again.rated).toBe(rated);
+    // The rows themselves, each once. In the fit's own order since 18 December 2026
+    // (`fitOrder.ts`), where it was the very array handed over, in the order it came.
+    expect(again.rated).toHaveLength(rated.length);
+    const handed = new Set(rated);
+    expect(again.rated.every((row) => handed.has(row))).toBe(true);
+    expect(new Set(again.rated).size).toBe(rated.length);
+    expect(again.nodes.map((team) => team.id)).toEqual(
+      again.nodes.map((team) => team.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    );
     // And the fit a page is cut from read the same games, in the same order.
-    expect(fit.rated.map(({ game }) => game)).toEqual(rated.map(({ game }) => game));
-    expect(fit.rated.map(({ ageGap }) => ageGap)).toEqual(rated.map(({ ageGap }) => ageGap));
+    expect(fit.rated).toEqual(again.rated);
   });
 });
 

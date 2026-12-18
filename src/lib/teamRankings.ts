@@ -50,6 +50,7 @@ import {
 } from "./teamRankings/types";
 import { joinNamedAs, sameNamedAs } from "./teamRankings/namedAs";
 import { opponentWeb, type OpponentWeb } from "./teamRankings/opponentWeb";
+import { clubsInFitOrder, gamesInFitOrder } from "./teamRankings/fitOrder";
 import {
   countsTowardRating,
   LEAGUE_GAME_PREFIX,
@@ -545,7 +546,14 @@ export const deriveLeagueScoutGames = (
           resolvedIdByLeagueId.set(leagueId, own);
           return own;
         }
-        const result = resolveOrCreateTeam(name, teams, teamIds, movedByLeagueId.get(leagueId));
+        // By id among the clubs of the name, never by the roster's order (`resolveOrCreateTeam`).
+        const result = resolveOrCreateTeam(
+          name,
+          teams,
+          teamIds,
+          movedByLeagueId.get(leagueId),
+          true
+        );
         teams = result.teams;
         resolvedIdByLeagueId.set(leagueId, result.teamId);
         return result.teamId;
@@ -728,7 +736,15 @@ const GC_SEASON_ORDER: Record<string, number> = { fall: 0, winter: 1, spring: 2,
 export const gcLinkSquadYear = (link: GcTeamLink, ageGroups: AgeGroup[]): number | undefined =>
   gcLinkYear(link, indexGroups(ageGroups));
 
-/** The value seen most often, the first seen winning a tie; undefined when there are none. */
+/**
+ * The value seen most often, the lowest winning a tie; undefined when there are none.
+ *
+ * The first seen used to win one, which made a club's home level, and so the board it is listed
+ * on, turn on the order its games are stored in: three games recorded at 9U and three at 10U put
+ * it on whichever page its first stored game was played at. The lowest, because the values are age
+ * levels and a squad plays up far more often than down, so of two levels it has played as often
+ * the younger is the likelier home.
+ */
 const mostCommon = (values: (number | undefined)[]): number | undefined => {
   const counts = new Map<number, number>();
   values.forEach((value) => {
@@ -737,7 +753,7 @@ const mostCommon = (values: (number | undefined)[]): number | undefined => {
   let best: number | undefined;
   let bestCount = 0;
   for (const [value, count] of counts) {
-    if (count > bestCount) {
+    if (count > bestCount || (count === bestCount && best !== undefined && value < best)) {
       best = value;
       bestCount = count;
     }
@@ -2942,7 +2958,8 @@ const startOf = (
 /**
  * Sort by rating, every club whose web of games reaches the line first (`opponentWeb.ts`, the
  * owner's rule of 26 October 2026), number the ranks, and number strength of schedule among teams
- * that played.
+ * that played. Rows the table's own order ties (rating, margin and name alike) stay as they came,
+ * which is by id: both callers hand the rows over in the fit's order (`fitOrder.ts`).
  */
 const rankRows = (rows: ScoutRankingRow[], web: OpponentWeb): ScoutRankingRow[] => {
   const short = new Set(
@@ -3008,7 +3025,7 @@ const recencyWeightsFor = (games: readonly ScoutGame[]): number[] | null =>
 
 export const buildTeamRankings = (
   ageGroupId: string,
-  teams: ScoutTeam[],
+  given: ScoutTeam[],
   games: ScoutGame[],
   myTeamId?: string,
   ageGroups?: AgeGroup[],
@@ -3022,14 +3039,19 @@ export const buildTeamRankings = (
   segment?: SeasonSegment
 ): ScoutRankingRow[] => {
   if (ageGroups) {
-    return buildPooledTeamRankings(ageGroupId, teams, games, myTeamId, ageGroups, segment);
+    return buildPooledTeamRankings(ageGroupId, given, games, myTeamId, ageGroups, segment);
   }
 
-  const playedGames = games.filter(
-    (game) => game.ageGroupId === ageGroupId && countsTowardRating(game)
-  );
-  const weights = recencyWeightsFor(playedGames);
+  // The clubs and the games in the fit's own order, as a year's fit reads its own (`fitOrder.ts`).
+  const teams = clubsInFitOrder(given);
   const teamIds = teams.map((team) => team.id);
+  const playedGames = gamesInFitOrder(
+    games
+      .filter((game) => game.ageGroupId === ageGroupId && countsTowardRating(game))
+      .map((game) => ({ game, ageGap: 0 })),
+    teamIds
+  ).map(({ game }) => game);
+  const weights = recencyWeightsFor(playedGames);
   const pairs = playedGames.map((game) => [game.teamAId, game.teamBId] as [string, string]);
   // Before the fit, which starts each club at its league's level: the year fit's rule, read off
   // the same games, so a one-group table and a page cut from a year fit agree on the same pool.
@@ -3261,7 +3283,7 @@ export const rankScoutPoolWithScale = (
  * what lets the rankings worker switch pages without refitting the year (`createRankingsHandler`).
  */
 export type ScoutYearFit = {
-  /** Every team a rated game names: the fit's unknowns, in roster order. */
+  /** Every team a rated game names: the fit's unknowns, in the fit's order (`fitOrder.ts`). */
   nodes: ScoutTeam[];
   /** The teams each page has a rated game filed on, by page. */
   filedByPage: Map<string, Set<string>>;
@@ -3278,9 +3300,9 @@ export type ScoutYearFit = {
   /** How many of each team's games crossed a level. */
   crossAgeCounts: Map<string, number>;
   /**
-   * The games the fit read, each with its age gap: the very array it was handed, kept so that
-   * what each game did to a rating can be worked out against the fit that rated it rather than
-   * against a second selection that might differ from it.
+   * The games the fit read, each with its age gap, in the order it read them (`fitOrder.ts`): the
+   * very rows it was handed, kept so that what each game did to a rating can be worked out against
+   * the fit that rated it rather than against a second selection that might differ from it.
    */
   rated: readonly RatedScoutGame[];
   /**
@@ -3396,17 +3418,27 @@ export const fitScoutYear = (
   year: number | undefined,
   teams: ScoutTeam[],
   games: ScoutGame[],
-  rated: readonly RatedScoutGame[],
+  given: readonly RatedScoutGame[],
   ageGroups: AgeGroup[],
   tuning: ScoutFitTuning = {}
 ): ScoutYearFit => {
-  const ratedGames = rated.map(({ game }) => game);
-
   const active = new Set<string>();
-  const filedByPage = new Map<string, Set<string>>();
-  ratedGames.forEach((game) => {
+  given.forEach(({ game }) => {
     active.add(game.teamAId);
     active.add(game.teamBId);
+  });
+  /*
+   * Its clubs and its games in the fit's own order (`fitOrder.ts`), not the order either is stored
+   * in, before anything reads them: the communities walk the clubs in turn and every sum below is
+   * added in the games' order, so the stored order would otherwise decide part of every rating.
+   */
+  const nodes = clubsInFitOrder(teams.filter((team) => active.has(team.id)));
+  const nodeIds = nodes.map((team) => team.id);
+  const rated = gamesInFitOrder(given, nodeIds);
+  const ratedGames = rated.map(({ game }) => game);
+
+  const filedByPage = new Map<string, Set<string>>();
+  ratedGames.forEach((game) => {
     let filed = filedByPage.get(game.ageGroupId);
     if (!filed) {
       filed = new Set<string>();
@@ -3415,8 +3447,6 @@ export const fitScoutYear = (
     filed.add(game.teamAId);
     filed.add(game.teamBId);
   });
-  const nodes = teams.filter((team) => active.has(team.id));
-  const nodeIds = nodes.map((team) => team.id);
   const pairs = ratedGames.map((game) => [game.teamAId, game.teamBId] as [string, string]);
 
   /*

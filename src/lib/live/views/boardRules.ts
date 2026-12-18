@@ -68,5 +68,16 @@
  * model sweep's three months. No rating, chance, row or order moves; every margin does, and with it
  * The Weekly's game of the week as it states one. A row of a board built under 12 carries no
  * variance, so its matchups state the whole gap until the board is rebuilt.
+ * 14: a fit reads its clubs and its games in an order of its own, the clubs by id and the games by
+ * the clubs they name (`teamRankings/fitOrder.ts`), where it read both as the pool happened to be
+ * stored; a web's typical is read off clubs spaced evenly by id (`WEB_SAMPLE`); a league team
+ * carried onto a club by its name alone goes onto the one of the lowest id of that name
+ * (`resolveOrCreateTeam`); and a club that has played two levels as often is at home at the
+ * younger (`homeLevelOf`). The same pool now gives the same boards however it is stored
+ * (`boardOrder.test.ts`). The leagues a rating starts from are found by walking the clubs in turn
+ * (`scheduleCommunities.ts`), so walking them in another order finds other leagues: nearly every
+ * rating moves a little and some places with it. On the fixture's 28 boards, 3,943 of 3,957 shown
+ * ratings moved, half by less than 0.0005 runs, nine in ten by less than 0.0075 and the furthest by
+ * 0.55; 283 places moved, none by more than five, and no board's first ten clubs changed.
  */
-export const BOARD_RULES = 13;
+export const BOARD_RULES = 14;

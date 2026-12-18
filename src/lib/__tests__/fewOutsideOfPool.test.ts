@@ -199,6 +199,12 @@ const PINNED_HALVES = [
  * largest piece of the page with no year, its community 2 games short of 3. The Quarry club led the
  * nation's board too until a club whose web of games falls short was listed after the rest (board
  * rules 10, `opponentWeb.ts`): its web is its group's, and it is listed 142nd.
+ *
+ * Moved on purpose on 18 December 2026, when a fit came to read its clubs in its own order and its
+ * communities were drawn on that walk (board rules 14, `fitOrder.ts`): "Fir Club 154 10U", third in
+ * Indiana on 4-0-1 in a group of six sides with two outside games, falls in a larger community
+ * now and leaves this list, the spring-only list and the groups, and each group numbered after its
+ * own counts one lower. No other leader, place, record or group moved.
  */
 const PINNED_LEADERS = [
   ["Larch Club 20", "Showcase", null, "KY", 1, 11, "0-2-1", 0, ["Larch Rival 24 1/1"]],
@@ -206,17 +212,6 @@ const PINNED_LEADERS = [
   ["Granite Rec 10U", "10U 2027", "spring", "NH", 1, 143, "4-0", 2, []],
   ["Gum Club 98 11U", "11U 2027", "spring", "KY", 2, 3, "2-0", 3, []],
   ["Shale Club 1 10U", "10U 2027", "spring", "WV", 2, 145, "2-0", 4, []],
-  [
-    "Fir Club 154 10U",
-    "10U 2027",
-    "spring",
-    "IN",
-    3,
-    15,
-    "4-0-1",
-    5,
-    ["Fir Rival 188 10U 1/3", "Fir Rival 40 10U 1/1"],
-  ],
   ["Quarry Club 2 10U", "10U 2027", "spring", "WV", 3, 147, "2-2", 1, []],
   ["Quarry Club 3 10U", "10U 2027", "spring", "WV", 4, 149, "1-2", 1, ["Quarry Rival B 10U 1/1"]],
   ["Shale Club 2 10U", "10U 2027", "spring", "WV", 5, 154, "0-2", 4, []],
@@ -228,13 +223,13 @@ const PINNED_LEADERS = [
     7,
     18,
     "2-1-1",
-    6,
+    5,
     ["Ivy Rival 294 13U 1/2", "Ivy Rival 67 13U 1/1"],
   ],
-  ["Gum Club 235 11U", "11U 2027", "spring", "OH", 7, 31, "3-2", 7, []],
-  ["Hazel Club 93 12U", "12U 2027", "spring", "IN", 9, 27, "2-0", 7, []],
-  ["Elm Club 216 9U", "9U 2027", "spring", "TN", 9, 35, "1-0", 8, []],
-  ["Hazel Squad 235 12U", "12U 2027", "spring", "OH", 9, 65, "1-1", 6, ["Hazel Rival 106 12U 1/1"]],
+  ["Gum Club 235 11U", "11U 2027", "spring", "OH", 7, 31, "3-2", 6, []],
+  ["Hazel Club 93 12U", "12U 2027", "spring", "IN", 9, 27, "2-0", 6, []],
+  ["Elm Club 216 9U", "9U 2027", "spring", "TN", 9, 35, "1-0", 7, []],
+  ["Hazel Squad 235 12U", "12U 2027", "spring", "OH", 9, 65, "1-1", 5, ["Hazel Rival 106 12U 1/1"]],
   [
     "Gum Club 109 11U",
     "11U 2027",
@@ -268,11 +263,6 @@ const PINNED_GROUPS = [
   ],
   [{ sides: 2, pulled: 2, byHand: 0, nameOnly: 0, slots: 0, outside: 0 }, [], []],
   [
-    { sides: 6, pulled: 3, byHand: 0, nameOnly: 3, slots: 0, outside: 2 },
-    ["Fir Rival 131 10U 1", "Fir Rival 190 10U 1", "Fir Rival 40 10U 1"],
-    [],
-  ],
-  [
     { sides: 12, pulled: 6, byHand: 1, nameOnly: 5, slots: 0, outside: 2 },
     [
       "Ivy Rival 294 13U 2",
@@ -298,7 +288,6 @@ const PINNED_GROUPS = [
 /** The leaders on their spring boards that the year boards would not list. */
 const PINNED_SPRING_ONLY = [
   "Gum Club 98 11U 11U 2027",
-  "Fir Club 154 10U 10U 2027",
   "Ivy Club 42 13U 13U 2027",
   "Gum Club 235 11U 11U 2027",
   "Hazel Club 93 12U 12U 2027",
