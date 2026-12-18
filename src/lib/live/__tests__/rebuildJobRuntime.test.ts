@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { coerceLedger } from "../rebuildLedger";
 import { REBUILD_JOB_CONTROL } from "../rebuildJobControl";
-declare const process: { uptime: () => number; exitCode?: number };
+declare const process: {
+  uptime: () => number;
+  exitCode?: number;
+  env: Record<string, string | undefined>;
+};
 
 const runtime = vi.hoisted(() => ({
   values: new Map<string, Record<string, unknown>>(),
@@ -116,7 +120,42 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   process.exitCode = 0;
+  delete process.env.CLOUD_RUN_TASK_ATTEMPT;
 });
+
+/**
+ * A job killed with its run open: the day it reserved at `at` still charged, and open for the 1,250
+ * s that reserved, and the job still in its name until `leaseUntil`, ninety seconds after its last
+ * renewal.
+ */
+const killedJob = (leaseUntil: number, at = "2026-10-13T16:50:00.000Z") => {
+  runtime.values.set(REBUILD_JOB_CONTROL, {
+    ...runtime.values.get(REBUILD_JOB_CONTROL)!,
+    owner: "killed",
+    until: leaseUntil,
+    state: "running",
+  });
+  runtime.values.set("ops/rebuild", {
+    on: true,
+    mode: "live",
+    engine: "job-v1",
+    day: "2026-10-13",
+    month: "2026-10",
+    dayGiBs: 10000,
+    dayRuns: 1,
+    monthGiBs: 10000,
+    monthVcpuS: 2500,
+    monthRuns: 1,
+    open: {
+      at,
+      day: "2026-10-13",
+      cost: { gibs: 10000, vcpuS: 2500 },
+      task: "ranking-rebuild",
+      by: "killed",
+      until: new Date(Date.parse(at) + 1250_000).toISOString(),
+    },
+  });
+};
 
 // Keep Node's runtime entry out of the browser typecheck; it is checked with its Node types too.
 const start = () => import("../../../../functions/src/" + "rebuildJob.ts");
@@ -175,6 +214,62 @@ describe("the ranking job supervisor", () => {
     });
     expect(process.exitCode).toBe(1);
     expect(coerceLedger(runtime.values.get("ops/rebuild"))!.dayGiBs).toBe(480);
+  });
+  it("runs after a killed job, charging that one to the end of its lease and not the day", async () => {
+    killedJob(Date.parse("2026-10-13T16:52:20Z"));
+    const running = start();
+    await vi.waitFor(() => expect(runtime.runs).toBe(1));
+    await vi.advanceTimersByTimeAsync(311000);
+    await running;
+    expect(runtime.values.get(REBUILD_JOB_CONTROL)).toMatchObject({ state: "done", owner: null });
+    // Nothing was put off to the reservation's end, or to midnight.
+    expect(runtime.enqueue).not.toHaveBeenCalled();
+    const ledger = coerceLedger(runtime.values.get("ops/rebuild"))!;
+    // The killed run: 140 s to its lease's end and the slack, at 8 GiB. This one: its 310 s, and
+    // the 22 s its metering counts before them.
+    expect(ledger).toMatchObject({ open: null, failures: 0, dayFailed: 1, dayRuns: 2 });
+    expect(ledger.dayGiBs).toBe((140 + 120) * 8 + 332 * 8);
+  });
+  it("waits out a killed attempt's lease when it is Cloud Run's retry, then runs", async () => {
+    process.env.CLOUD_RUN_TASK_ATTEMPT = "1";
+    // Killed at 17:00, half a minute into its run and ten seconds after it last renewed.
+    killedJob(Date.now() + 80_000, "2026-10-13T16:59:30.000Z");
+    const running = start();
+    await vi.advanceTimersByTimeAsync(79_000);
+    expect(runtime.runs).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await vi.waitFor(() => expect(runtime.runs).toBe(1));
+    await vi.advanceTimersByTimeAsync(311000);
+    await running;
+    expect(runtime.values.get(REBUILD_JOB_CONTROL)).toMatchObject({ state: "done", owner: null });
+    const ledger = coerceLedger(runtime.values.get("ops/rebuild"))!;
+    expect(ledger).toMatchObject({ open: null, dayFailed: 1, dayRuns: 2 });
+    // The killed run: 110 s to its lease's end and the slack. This one: its 310 s, the 81 s it
+    // waited and the 22 s before them.
+    expect(ledger.dayGiBs).toBe((110 + 120) * 8 + 413 * 8);
+    expect(runtime.enqueue).not.toHaveBeenCalled();
+  });
+  it("joins, as a retry, a job whose owner renewed its lease while it waited", async () => {
+    process.env.CLOUD_RUN_TASK_ATTEMPT = "1";
+    killedJob(Date.now() + 80_000);
+    const running = start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    runtime.values.set(REBUILD_JOB_CONTROL, {
+      ...runtime.values.get(REBUILD_JOB_CONTROL)!,
+      until: Date.now() + 90_000,
+    });
+    runtime.versions.set(REBUILD_JOB_CONTROL, (runtime.versions.get(REBUILD_JOB_CONTROL) ?? 0) + 1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await running;
+    expect(runtime.runs).toBe(0);
+    expect(runtime.values.get(REBUILD_JOB_CONTROL)).toMatchObject({ owner: "killed" });
+    expect(coerceLedger(runtime.values.get("ops/rebuild"))!.open).toMatchObject({ by: "killed" });
+  });
+  it("joins at once, as a first attempt, a job another holds", async () => {
+    killedJob(Date.now() + 80_000);
+    await start();
+    expect(runtime.runs).toBe(0);
+    expect(runtime.values.get(REBUILD_JOB_CONTROL)).toMatchObject({ owner: "killed" });
   });
   it("stops cleanly when switched off, without an execution retry or a false failure", async () => {
     const running = start();

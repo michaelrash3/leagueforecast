@@ -27,6 +27,28 @@ type Control = {
   deferredUntil?: string;
   heartbeatAt?: string;
   detail?: string;
+  /** The last owner a claim took the job over from, its lease run out (`claim`, `lapsedOwner`). */
+  lapsed?: unknown;
+};
+
+/**
+ * An owner whose lease ran out with the job still in its name, and when that lease ended: one that
+ * was killed, since an owner that ends any other way hands the job back first (`complete`, `defer`,
+ * `release`). A live owner renews every ten seconds and stops itself after seventy without a
+ * renewal, so by `until`, ninety seconds after its last, it had stopped working whichever it was.
+ * That is the one thing known of how long a killed run lasted, and what its reservation is settled
+ * by (`settleLostJob`).
+ */
+export type LapsedOwner = { owner: string; until: number };
+
+/** The lapsed owner a control document names, or null where it names none this build reads. */
+export const lapsedOwner = (control: { lapsed?: unknown }): LapsedOwner | null => {
+  const raw = control.lapsed;
+  if (typeof raw !== "object" || raw === null) return null;
+  const { owner, until } = raw as { owner?: unknown; until?: unknown };
+  return typeof owner === "string" && owner !== "" && typeof until === "number" && until > 0
+    ? { owner, until }
+    : null;
 };
 const controlOf = (raw: Record<string, unknown> | undefined): Control => {
   if (!raw) return { format: 1, generation: 0, task: null, owner: null, until: 0, state: "new" };
@@ -86,7 +108,19 @@ export const rebuildJobControl = (
           (current.owner !== null && current.owner !== "launching" && current.until > now())
         )
           return { answer: null };
-        const next = { ...current, owner, until: now() + REBUILD_JOB_LEASE_MS, state: "starting" };
+        // Taken from an owner that never handed it back: kept, with when its lease ended, for the
+        // ledger to settle the run it left open by. A launcher's hold names no run.
+        const lapsed =
+          current.owner !== null && current.owner !== "launching"
+            ? { lapsed: { owner: current.owner, until: current.until } }
+            : {};
+        const next = {
+          ...current,
+          ...lapsed,
+          owner,
+          until: now() + REBUILD_JOB_LEASE_MS,
+          state: "starting",
+        };
         return { next, answer: next };
       }),
     read: async () => controlOf((await docs.readAt(REBUILD_JOB_CONTROL))?.fields),

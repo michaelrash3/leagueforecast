@@ -10,8 +10,10 @@ import { isRecord } from "../validate";
  * Every rebuild reserves the most a run can cost before it starts (`reserveRun`) and puts what it
  * cost in its place when it ends (`settleRun`). A run that never ends (killed for memory, timed
  * out, its instance lost) leaves its reservation charged and is counted as a failure by the next
- * reserve; failures in a row pause the rebuilds for the rest of the day. All of it is pure, so it
- * is tested; the document is read and written through `updateLedger`.
+ * reserve; failures in a row pause the rebuilds for the rest of the day. The rebuild job reserves
+ * the rest of the day at once, so one of its runs that never ends is settled by its lease instead
+ * (`settleLostJob`). All of it is pure, so it is tested; the document is read and written through
+ * `updateLedger`.
  */
 
 /** A run's cost in GiB-seconds of memory and vCPU-seconds, as Cloud Run bills a function's time. */

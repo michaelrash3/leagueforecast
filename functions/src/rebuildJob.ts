@@ -7,6 +7,7 @@ import { todayIsoDay } from "../../src/lib/date";
 import { isRebuildFailure, type RebuildResult } from "../../src/lib/live/rebuild";
 import {
   deferralDetail,
+  lapsedOwner,
   rebuildJobControl,
   REBUILD_JOB_LEASE_MS,
   type DeferralReason,
@@ -14,6 +15,7 @@ import {
 import {
   reserveRebuildJob,
   rebuildRetryAt,
+  settleLostJob,
   REBUILD_JOB_CLEANUP_S,
 } from "../../src/lib/live/rebuildJobBudget";
 import {
@@ -40,7 +42,6 @@ const control = rebuildJobControl(docs);
 const owner = randomUUID();
 const meteringStarted = Date.now() - (process.uptime() + REBUILD_STARTUP_S) * 1000;
 let charged = { gibs: 0, vcpuS: 0 };
-const claimed = await control.claim(owner);
 const log = (event: string, fields: Record<string, unknown> = {}) =>
   console.log(
     JSON.stringify({
@@ -50,6 +51,34 @@ const log = (event: string, fields: Record<string, unknown> = {}) =>
       ...fields,
     })
   );
+
+/*
+ * The job claimed, by Cloud Run's retry of a killed attempt as well. An attempt that ends itself
+ * hands the job back first, so its retry claims at once. One that was killed (the instance out of
+ * memory, or taken away) leaves the job in its name until its lease runs out, up to ninety seconds
+ * on: its retry, started within seconds, found the job held, took itself for a second worker
+ * joining a run under way and ended clean, which Cloud Run counts as the retry having worked. Nothing
+ * then ran until another save asked. So a retry (CLOUD_RUN_TASK_ATTEMPT past 0) that finds the job
+ * held waits that lease out once and asks again: an owner still alive has renewed it by then, and
+ * the retry joins as before.
+ */
+const claimJob = async () => {
+  const first = await control.claim(owner);
+  if (first || !(Number(process.env.CLOUD_RUN_TASK_ATTEMPT) > 0)) return first;
+  const held = await control.read();
+  const wait = held.until - Date.now();
+  if (
+    !held.task ||
+    held.owner === null ||
+    Date.parse(held.deferredUntil ?? "") > Date.now() ||
+    !(wait > 0 && wait <= REBUILD_JOB_LEASE_MS)
+  )
+    return null;
+  log("rebuild-waiting-on-lease", { seconds: Math.ceil(wait / 1000) });
+  await new Promise((resolve) => setTimeout(resolve, wait + 1000));
+  return control.claim(owner);
+};
+const claimed = await claimJob();
 
 const unchargedCost = () => {
   const total = runCost(Math.max(60, (Date.now() - meteringStarted) / 1000), REBUILD_SIZE);
@@ -153,6 +182,24 @@ if (!claimed) {
           ticking = false;
         });
     }, 10_000);
+
+    /*
+     * The run a killed job left open, settled by how long its lease says it can have lasted
+     * (`settleLostJob`) before this job reserves: left open, it reads as a run still going until
+     * its reservation's end, up to two hours on, and after that as the day's whole budget spent.
+     * A settle that cannot be written leaves the ledger to that, as it was.
+     */
+    const lapsed = lapsedOwner(claimed);
+    if (lapsed)
+      await updateLedger(ledger, (current) => ({
+        next: settleLostJob(current, lapsed, todayIsoDay()),
+        answer: null,
+      }))
+        .then((settled) => {
+          if ("wrote" in settled && settled.wrote)
+            log("rebuild-lost-run-settled", { leaseEnded: new Date(lapsed.until).toISOString() });
+        })
+        .catch((error) => log("rebuild-lost-run-error", { error: String(error) }));
 
     while (!lost) {
       const pending = await control.read();

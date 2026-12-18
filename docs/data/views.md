@@ -833,6 +833,26 @@ New requests join that continuation while it waits. Actual worker failures remai
 Cloud Run retries them using completed build steps. Budget deferral and execution-lease
 interruptions do not increase the failure streak.
 
+A job that is killed (its instance out of memory, or taken away) settles nothing and
+hands nothing back. It had reserved all the day had left, so the next reserve read a run
+still going until that reservation's end, up to two hours on, and after it the day's cap
+as spent: every rebuild was then put off to New York's next midnight, for a run that may
+have lasted a minute, and a save made meanwhile had counted on a rebuild coming and
+queued no check of its own. Two things end that. Cloud Run's retry of the killed attempt
+found the job still in its name, its lease good for up to ninety seconds more, joined it
+as a second worker and ended clean, so nothing ran again until another save; a retry
+(`CLOUD_RUN_TASK_ATTEMPT` past 0) now waits that lease out once and claims the job, and
+joins only where the owner has renewed it. And a claim over an owner that never handed the
+job back keeps that owner and the end of its lease on the control document (`lapsed`): a
+live owner renews every ten seconds and stops itself after seventy without one, so the run
+had ended by then. The job that claims settles the open reservation by it before it
+reserves (`settleLostJob`): charged from the reservation to the lease's end and two
+minutes more (the start-up, a retry's wait and the reads between), at least Cloud Run's
+minute and at most what was reserved, and counted as the failure it was. The rest of the
+day's budget is there for the run that follows. Tested on the job itself with its worker
+and Firestore stood in (`rebuildJobRuntime.test.ts`); a kill on Cloud Run has not been
+watched.
+
 The Firebase workflow deploys this job before its launcher, using the existing image
 repository, project and `live-runner` account. Job-specific execution permission is granted
 to that account. After deployment, `npm run rebuild:request` uses the deployment's existing
