@@ -423,6 +423,21 @@ nothing in the pool says which other leagues there are: a league is what its sea
 the groups the fit finds by who played whom are not leagues (the Longhorns' league of 8 was a
 group of 60 to the fit). Nothing more is read or published for it.
 
+## A team's panel, and Back
+
+**Back closes a team's panel.** Opening a team from a table adds a history entry
+under the panel's address, `?team=`, so Back lands on the page as it was, Forward
+opens the panel again, and a reload on it comes back to the panel. On a phone Back
+is how a sheet is put away, and here it left the app with the panel still open.
+It is the entry a club's sheet in Team Rankings adds (`clubSheetHistory.ts`), and
+League Standings follows the team an entry names on every Back and Forward.
+
+Close, Esc and the shade beside the panel take that entry back, so the next Back
+leaves the page as it would have before the panel opened. A panel a link opened
+adds none: its team is in the entry the link made, and Back leaves as it left the
+link. So does another team opened from inside a panel, which is written over the
+entry the panel is on.
+
 ## Games in playing order
 
 Every Team Rankings list of games is in the order the games are played: by day, then by start

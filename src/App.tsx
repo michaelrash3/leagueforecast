@@ -171,6 +171,7 @@ import {
 import { buildLeagueAverageStats, buildTeamStatRankings } from "./lib/teamStats";
 import { isFinal } from "./lib/util";
 import { linkedTeamIdFromUrl, TEAM_QUERY_PARAM } from "./lib/teamLink";
+import { leavingClubSheet, leftClubSheet, markClubSheet } from "./lib/clubSheetHistory";
 import { button as buttonClasses, focusRing } from "./styles/tokens";
 import { useGameEdits } from "./hooks/useGameEdits";
 import { useSelectedTeam } from "./hooks/useSelectedTeam";
@@ -179,9 +180,8 @@ import { TeamDrawers } from "./components/league/TeamDrawers";
 
 type ActiveView = ActiveShareView;
 
-const replaceTeamDataUrl = (teamId: string | null) => {
-  if (typeof window === "undefined") return;
-
+/** This page's address with the team panel's team in it, or with none. */
+const teamDataUrl = (teamId: string | null): string => {
   const url = new URL(window.location.href);
   if (teamId) {
     url.searchParams.set(TEAM_QUERY_PARAM, teamId);
@@ -194,7 +194,13 @@ const replaceTeamDataUrl = (teamId: string | null) => {
    * what the address bar still holds. The hash goes once the link is asked about.
    */
   if (!url.hash.includes("scenario=")) url.hash = "";
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  return `${url.pathname}${url.search}${url.hash}`;
+};
+
+/** Written over the entry the page is on, which keeps what it carries: the panel's mark, if any. */
+const replaceTeamDataUrl = (teamId: string | null) => {
+  if (typeof window === "undefined") return;
+  window.history.replaceState(window.history.state, "", teamDataUrl(teamId));
 };
 
 const VIEW_LABELS: Record<ActiveView, string> = {
@@ -549,9 +555,36 @@ export default function App() {
     );
     clearSharedSnapshot();
   }, [sharedLinkBroken, showToast, clearSharedSnapshot]);
+  /*
+   * Back closes the team panel, as it closes a club's sheet in Team Rankings, and by the same
+   * entry (`clubSheetHistory.ts`): opening a team adds one under the panel's address, `?team=`,
+   * so Back from it lands on the page as it was, and a reload on it opens the panel again. On a
+   * phone Back is how a sheet is put away, and here it left the app with the panel still open.
+   *
+   * A panel that is already in the address adds none: its team is written over the entry it is on.
+   * That is another team opened from inside the panel, and a panel a link opened, which Back
+   * leaves as it left the link.
+   */
   const openTeamData = useCallback((teamId: string) => {
     setSelectedTeamId(teamId);
-    replaceTeamDataUrl(teamId);
+    if (typeof window === "undefined") return;
+    if (linkedTeamIdFromUrl() === null) markClubSheet(teamDataUrl(teamId));
+    else replaceTeamDataUrl(teamId);
+  }, []);
+  /*
+   * Back and Forward follow the team an entry names, as the mode follows its entry
+   * (`useAppMode`): off the panel's entry the panel shuts, and Forward onto it opens it again.
+   * Not the Back a closing panel sends itself, which lands on a page already put right.
+   */
+  useEffect(() => {
+    const followHistory = () => {
+      if (leavingClubSheet()) return;
+      const named = linkedTeamIdFromUrl();
+      setSelectedTeamId(named);
+      if (named === null) setCompareTeamId(null);
+    };
+    window.addEventListener("popstate", followHistory);
+    return () => window.removeEventListener("popstate", followHistory);
   }, []);
 
   /**
@@ -570,10 +603,16 @@ export default function App() {
     [showToast, setTeams]
   );
 
+  /*
+   * Shut by its own controls, or by the app for a season replaced under it: the team leaves the
+   * address, and the entry opening it added, where it added one, is taken back, so the next Back
+   * leaves the page as it would have before the panel opened.
+   */
   const closeTeamData = useCallback(() => {
     setSelectedTeamId(null);
     setCompareTeamId(null);
     replaceTeamDataUrl(null);
+    leftClubSheet();
   }, []);
 
   /**
