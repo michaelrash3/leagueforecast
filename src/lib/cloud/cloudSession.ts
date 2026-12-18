@@ -500,6 +500,7 @@ export const liveReader = async (): Promise<LiveReader | null> => {
   if (!account || account.uid !== state.uid) return null;
   const { live } = current.cloud;
   const readClosedLevel = live.readClosedLevel;
+  const readBoardsWait = live.readBoardsWait;
   return {
     readMeta: () => timed(live.readMeta(), LIVE_LIMITS.meta, "reading the published boards"),
     getChunk: (id) => timed(live.getChunk(id), LIVE_LIMITS.chunk, "fetching a published board"),
@@ -507,6 +508,12 @@ export const liveReader = async (): Promise<LiveReader | null> => {
       ? {
           readClosedLevel: () =>
             timed(readClosedLevel(), LIVE_LIMITS.meta, "reading the last weekly re-measure"),
+        }
+      : {}),
+    ...(readBoardsWait
+      ? {
+          readBoardsWait: () =>
+            timed(readBoardsWait(), LIVE_LIMITS.meta, "reading how long the boards wait"),
         }
       : {}),
     // A watch has no limit: it says itself when the connection drops.

@@ -91,6 +91,84 @@ export const MONTH_YEAR = /^([a-z]{3,9})\.?\s+(\d{4})$/i;
 export const monthOf = (word: string): number | undefined =>
   MONTHS[word.slice(0, 4).toLowerCase()] ?? MONTHS[word.slice(0, 3).toLowerCase()];
 
+/** A month written out or cut short, and nothing else: "Marlins" is no March. */
+export const MONTH_WORD =
+  "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+/** A weekday and nothing else, where `WEEKDAY` above also takes "Monarchs" and "Thunder" for one. */
+export const WEEKDAY_WORD =
+  "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|weds|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\\.?";
+
+/**
+ * A word in either case, letter by letter, for the patterns read with their case kept so that a
+ * time zone is read in capitals alone (`TIME_ZONE`): "am" is `[aA][mM]`.
+ */
+const anyCase = (word: string): string =>
+  word.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);
+const MERIDIEM_WORD = `(?:${["am", "pm", "a\\.m\\.", "p\\.m\\."].map(anyCase).join("|")})`;
+const CLOCK = `\\d{1,2}(?::\\d{2})?\\s*${MERIDIEM_WORD}|\\d{1,2}:\\d{2}`;
+/** A range of bare hours only with its AM or PM: "9-11" alone is as likely a score or a day. */
+const CLOCK_RANGE = `\\d{1,2}(?::\\d{2})?\\s*(?:${MERIDIEM_WORD}\\s*)?[-–—]\\s*\\d{1,2}(?::\\d{2})?\\s*${MERIDIEM_WORD}|\\d{1,2}:\\d{2}\\s*[-–—]\\s*\\d{1,2}:\\d{2}`;
+/**
+ * A US time zone after a start, "EDT", "PT", "(CST)": in capitals, as sites print one. Read in any
+ * case, a town's short form after a start was taken for one, and "6:30 PM Mt Comets" came in as a
+ * team "Comets" beside the saved "Mt Comets".
+ */
+const TIME_ZONE = "(?:\\s*\\(?[ECMP][SD]?T\\)?)?";
+/** A start by the clock. "Noon" or "12 Noon": a number before it otherwise is a day, "Sat 26 Noon". */
+const CLOCK_START = `(?:(?:${CLOCK_RANGE}|${CLOCK})${TIME_ZONE}|(?:12(?::00)?\\s*)?${anyCase("noon")})`;
+/** A start by the clock, or one not set yet: "TBA", "TBD". */
+const START = `(?:${CLOCK_START}|${anyCase("tba")}|${anyCase("tbd")})`;
+/**
+ * A start time, which says nothing about who played: `9:00 AM`, `9am`, `18:30`; a range, `9:00-11:00
+ * AM` or `9-11 AM`; with its time zone, `6:30 PM EDT`; `Noon`; or `TBA`, a start not set yet: beside
+ * spaces or the commas of a line read whole. Read as names, the zone, the range and the word were
+ * part of the team after them, "EDT Falcons" for every away team of a site that prints the zone.
+ * No `i` flag, for the zone's sake: every other word in it is written in either case (`anyCase`).
+ */
+export const TIME = new RegExp(`(?:^|[\\s,])${START}(?=[\\s,]|$)`, "g");
+export const ONLY_TIME = new RegExp(`^${START}$`);
+/** A cell or an end of a line that is a start by the clock, never "TBD", which an opponent can be. */
+const ONLY_CLOCK = new RegExp(`^${CLOCK_START}$`);
+const LEADING_CLOCK = new RegExp(`^${CLOCK_START}(?=\\s|$)\\s*`);
+const TRAILING_CLOCK = new RegExp(`\\s+${CLOCK_START}$`);
+/** A start not set yet, before the marker of the game it is the start of: "TBD vs. Storm". */
+const LEADING_UNSET_START = /^(?:tbd|tba)\s+(?=(?:vs\.?|v\.?|@|at)\s)/i;
+/**
+ * Where it is played, in a cell of its own or at the end of a line: "Field 3", "Fld 2B", "Diamond
+ * B". Narrower than the league reader's, which takes any three letters after the word: here the
+ * opponent is the one name on the line, and "vs. Diamond Sox" has to stay a team.
+ */
+const FIELD_NAME =
+  "(?:(?:field|fld)\\s*#?\\s*(?:\\d{1,2}[a-z]?|[a-z])|diamond\\s*#?\\s*(?:\\d{1,2}|[a-z]))";
+const ONLY_FIELD = new RegExp(`^${FIELD_NAME}$`, "i");
+const TRAILING_FIELD = new RegExp(`(?:\\s*[-–,|]\\s*|\\s+)(?:(?:@|at)\\s+)?${FIELD_NAME}$`, "i");
+/**
+ * Which game of the day it is, at the end of a line or in a cell of its own: "(DH)", "Game 2",
+ * "(G2)", "DH". A doubleheader's label, never part of who played: read as a name, the second game
+ * of every doubleheader was against a team called "Rockets Game 2" or "Storm (DH)". "DH" bare is
+ * read in capitals alone, the way "(DH)" is written, and "G2" only in brackets.
+ */
+const GAME_LABEL = "(?:dh|double\\s?header|(?:game|gm|g)\\s*#?\\s*\\d{1,2})";
+const GAME_LABEL_SUFFIX = new RegExp(
+  `\\s+(?:\\(\\s*${GAME_LABEL}\\s*\\)|(?:game|gm)\\s*#?\\s*\\d{1,2})\\s*$`,
+  "i"
+);
+const BARE_DH_SUFFIX = /\s+DH\s*$/;
+export const ONLY_GAME_LABEL = new RegExp(
+  `^(?:\\(\\s*${GAME_LABEL}\\s*\\)|dh|double\\s?header|(?:game|gm)\\s*#?\\s*\\d{1,2})$`,
+  "i"
+);
+/** `text` without the game's label at its end. */
+export const withoutGameLabel = (text: string): string =>
+  text.replace(GAME_LABEL_SUFFIX, "").replace(BARE_DH_SUFFIX, "");
+/**
+ * The same label before the sides, after the day and the start: "Game 1 Comets @ Rockets". Not
+ * before a bracket's slot, "Game 3 Winner @ Comets", which is nobody yet and is told by its
+ * "Game 3".
+ */
+export const LEADING_GAME_LABEL =
+  /^(?:game|gm)\s*#?\s*\d{1,2}\s*[:.)–-]?\s+(?!(?:winner|loser)\b)/i;
+
 const iso = (year: number, month: number, day: number): string | undefined => {
   if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
   // Bounds alone would accept February 31st, which then looks like a real date everywhere
@@ -211,6 +289,24 @@ export const parseScorePair = (
       : { teamScore: low, opponentScore: high };
   }
   return { teamScore: first, opponentScore: second };
+};
+
+/**
+ * A result as a cell or a line's end writes it, with what sites put around the numbers taken off:
+ * a status after them, "L 3-10 F/6", "W 7-6 (F/8)"; "Final" before them, "Final 6-5"; "Tie" after a
+ * level one, "6-6 Tie". `parseScorePair` reads the bare pair alone, so a result cell holding any of
+ * these came back a dated game with no score, and nothing in the skipped list to say so. A "Tie" on
+ * two different numbers says two things, as a tie letter does, and is no score.
+ */
+const readResult = (raw: string): { teamScore: number; opponentScore: number } | undefined => {
+  let value = raw.trim();
+  for (let i = 0; i < 3 && STATUS_SUFFIX.test(value); i += 1) {
+    value = value.replace(STATUS_SUFFIX, "").trim();
+  }
+  value = value.replace(/^final\s*[:–-]?\s*(?=[wlt\d])/i, "");
+  const tie = /\s+tie$/i.test(value);
+  const pair = parseScorePair(tie ? value.replace(/\s+tie$/i, "") : value);
+  return pair && tie && pair.teamScore !== pair.opponentScore ? undefined : pair;
 };
 
 const HOME_WORDS = new Set(["vs", "vs.", "v", "v.", "home", "h", "true", "yes"]);
@@ -335,20 +431,56 @@ export const readHeader = (cells: string[]): ColumnMap | null => {
   return schedule.matched >= 2 ? { kind: "schedule", ...schedule.map } : null;
 };
 
-/** No header row: assume the order a person would naturally write. */
-const positionalMap = (cells: string[]): ColumnMap => {
-  if (cells.length >= 4) {
-    return { kind: "schedule", date: 0, opponent: 1, teamScore: 2, opponentScore: 3 };
+/**
+ * A cell that says when or where a game is, or which of the day's it is, and never who played: a
+ * start by the clock, a weekday, a field, a doubleheader's label.
+ */
+const ONLY_WEEKDAY = new RegExp(`^${WEEKDAY_WORD},?$`, "i");
+const isAsideCell = (value: string): boolean =>
+  ONLY_CLOCK.test(value) ||
+  ONLY_WEEKDAY.test(value) ||
+  ONLY_FIELD.test(value) ||
+  ONLY_GAME_LABEL.test(value);
+
+/**
+ * No header row: assume the order a person would naturally write, over the cells that could name
+ * a team or a score. A start time, a weekday or a field between them is passed over: counted as a
+ * column, "8/22/2026,6:00 PM,Velocirabbits,W 6-5" was a game against a team called "6:00 PM", and
+ * a table copied off a site with its Day column, one against "Sat". Null for a row with fewer than
+ * two cells left, which lays out nothing to read the rows under it by.
+ */
+const positionalMap = (cells: string[]): ColumnMap | null => {
+  const kept = cells
+    .map((_, index) => index)
+    .filter((index) => !isAsideCell((cells[index] ?? "").trim()));
+  const [first, second, third, fourth] = kept;
+  if (first === undefined || second === undefined) return null;
+  const datedFirst = parseScheduleDate(cells[first] ?? "", { year: 2000 }) !== undefined;
+  if (third !== undefined && fourth !== undefined) {
+    // A whole result in the third, "W 6-5", is the result, with a place or a note after it; as one
+    // side's runs it was no number, and the game came in dated with no score.
+    return readResult(cells[third] ?? "")
+      ? { kind: "schedule", date: first, opponent: second, result: third }
+      : {
+          kind: "schedule",
+          date: first,
+          opponent: second,
+          teamScore: third,
+          opponentScore: fourth,
+        };
   }
-  if (cells.length === 3) {
+  if (third !== undefined) {
     // A date first is a date, opponent and result, whatever the third holds: a start time there,
     // "6:00", is no score, and read as two score columns it made the date the opponent.
-    const datedFirst = parseScheduleDate(cells[0] ?? "", { year: 2000 }) !== undefined;
-    return datedFirst || parseScorePair(cells[2] ?? "")
-      ? { kind: "schedule", date: 0, opponent: 1, result: 2 }
-      : { kind: "schedule", opponent: 0, teamScore: 1, opponentScore: 2 };
+    return datedFirst || readResult(cells[third] ?? "")
+      ? { kind: "schedule", date: first, opponent: second, result: third }
+      : { kind: "schedule", opponent: first, teamScore: second, opponentScore: third };
   }
-  return { kind: "schedule", date: 0, opponent: 1 };
+  // An opponent and its result, "Velocirabbits,W 6-5": read as a date and an opponent, the result
+  // was the opponent, and the line re-read whole gave a team called "Velocirabbits,W".
+  return !datedFirst && readResult(cells[second] ?? "")
+    ? { kind: "schedule", opponent: first, result: second }
+    : { kind: "schedule", date: first, opponent: second };
 };
 
 export const cellAt = (cells: string[], index: number | undefined): string =>
@@ -400,9 +532,9 @@ const rowFromCells = (
   // the combined form, which is how most sites print it.
   let teamScore: number | undefined;
   let opponentScore: number | undefined;
-  const combined = parseScorePair(cellAt(cells, map.result));
+  const combined = readResult(cellAt(cells, map.result));
   const fromScoreCell =
-    map.opponentScore === undefined ? parseScorePair(cellAt(cells, map.teamScore)) : undefined;
+    map.opponentScore === undefined ? readResult(cellAt(cells, map.teamScore)) : undefined;
   if (combined) {
     ({ teamScore, opponentScore } = combined);
   } else if (fromScoreCell) {
@@ -433,8 +565,19 @@ const rowFromCells = (
   };
 };
 
-/** Trailing status words these sites print after a result: `W 6-5 Final`, `L 3-10 F/6`. */
-export const STATUS_SUFFIX = /\s+(?:final|f\/\d+|complete|completed|forfeit(?:ed)?|postponed)\s*$/i;
+/**
+ * Trailing status words these sites print after a result: `W 6-5 Final`, `L 3-10 F/6`, and the same
+ * in brackets or with the innings on it, `W 7-6 (F/8)`, `6-5 Final/6`, `6-5 (8 inn)`. The bracketed
+ * ones were not read, and with one still on the line the score before it was not at the line's end:
+ * "SAT 22 vs. Velocirabbits W 6-5 (F/8)" came in as a game with no score against a team called
+ * "Velocirabbits W 6-5 (F/8)".
+ */
+const STATUS_WORD =
+  "(?:final(?:\\s*\\/\\s*\\d{1,2})?|f\\/\\d+|complete|completed|forfeit(?:ed)?|postponed|\\d{1,2}\\s*inn(?:ings?)?\\.?)";
+export const STATUS_SUFFIX = new RegExp(
+  `\\s+(?:\\(\\s*${STATUS_WORD}\\s*\\)|${STATUS_WORD})\\s*$`,
+  "i"
+);
 
 /**
  * True when a row read as a table clearly swallowed prose it should not have: its opponent still
@@ -452,42 +595,83 @@ const looksUnparsed = (row: ParsedGameRow): boolean =>
 const AGE_SPAN = /^(\d{1,2})\s*[-–—]\s*(\d{1,2})\s*u?$/i;
 const AGE_SPAN_IN = /\b(\d{1,2})\s*[-–—]\s*(\d{1,2})u?\b/gi;
 /** `text` with every age range in it taken out, for telling a score from a name. */
-const withoutAgeSpans = (text: string): string =>
+export const withoutAgeSpans = (text: string): string =>
   text.replace(AGE_SPAN_IN, (span) => (isAgeSpan(span) ? " " : span));
-const isAgeSpan = (text: string): boolean => {
+export const isAgeSpan = (text: string): boolean => {
   const read = AGE_SPAN.exec(text.trim());
   if (!read) return false;
   const low = Number(read[1]);
   return low >= 5 && Number(read[2]) === low + 1 && low <= 18;
 };
 
-/** `SAT 22 vs. Velocirabbits 9U W 6-5` and friends — one game per line, no delimiters. */
+/**
+ * What stands between the two sides of a line that names both, "Comets vs Rockets", "Comets @
+ * Rockets", "Comets at Rockets": the marker a one-team schedule writes before its opponent, in the
+ * middle instead.
+ */
+const INNER_MARKER = /\s*@\s*|\s+(?:at|vs\.?|v\.?|versus)\s+/gi;
+/**
+ * What a line of a standings table or a page's furniture reads as when it ends like a score:
+ * "Record: 5-3", "Overall 12-4", "Home 3-1". None is an opponent.
+ */
+const NOT_A_NAME =
+  /^(?:record|overall|standings|totals?|runs|scores?|results?|schedule|conference|league|division|home|away|wins|losses|streak|pct|w-l)$/i;
+/**
+ * True for what is left of a line that names nobody: a label ("Record:"), a table's word, a field
+ * or a start time on its own, or the tail of "Page 1 of 2", whose 1 a month's heading dates.
+ */
+const namesNobody = (name: string): boolean =>
+  name.endsWith(":") ||
+  NOT_A_NAME.test(name) ||
+  ONLY_FIELD.test(name) ||
+  ONLY_CLOCK.test(name) ||
+  /^of\s+\d+$/i.test(name);
+
+/**
+ * `SAT 22 vs. Velocirabbits 9U W 6-5` and friends — one game per line, no delimiters.
+ *
+ * Null for a line that holds no game, or one that cannot be read without guessing, which the caller
+ * hands back as skipped. Nothing that is not a name is left on the name: before this, of the pastes
+ * tried against it, a status in brackets, a doubleheader's label, a bare "6pm", a field, a time
+ * zone and a result that contradicted itself each stayed on the opponent, and each was a new team.
+ */
 const rowFromLine = (line: string, context: DateContext): ParsedGameRow | null => {
   let rest = line.trim();
 
-  // Status markers come off first: with "W 6-5 Final" still intact the score regex cannot reach
-  // the numbers, and the whole result would end up inside the opponent's name. Looped because
-  // "F/6 Final" stacks two of them. Every marker but "postponed" says the game was played.
+  // What trails the opponent, in whatever order a site prints it: the status, which of the day's
+  // games it is, where and when, and the result, the only part with a fixed shape. The status
+  // comes off before the result is looked for: with "W 6-5 Final" still intact the score regex
+  // cannot reach the numbers. Every status but "postponed" says the game was played.
   let played = false;
-  for (let i = 0; i < 3 && STATUS_SUFFIX.test(rest); i += 1) {
-    if (!/postponed\s*$/i.test(rest)) played = true;
-    rest = rest.replace(STATUS_SUFFIX, "").trim();
-  }
-
-  // Then the result off the end: it is the only part with a fixed shape.
   let scores: { teamScore: number; opponentScore: number } | undefined;
   // The result letter is read with the numbers: it decides who won (`parseScorePair`).
-  const trailing = /\s((?:[wlt]\s*)?\d{1,3}\s*[-–—]\s*\d{1,3})\s*$/i.exec(rest);
+  let lettered = false;
   // Two ages a year apart with no result letter may be the name's age range ("Majors 11-12"):
   // put back on the name below if the game is still to come, when it cannot be a result. A game
   // of today may be over, and one marked final was, so theirs stay a result.
   let ageSpan: string | undefined;
-  if (trailing) {
-    scores = parseScorePair(trailing[1] ?? "");
-    if (scores) {
-      if (isAgeSpan(trailing[1] ?? "")) ageSpan = trailing[1];
-      rest = rest.slice(0, trailing.index).trim();
+  for (let pass = 0; pass < 3; pass += 1) {
+    for (let i = 0; i < 3 && STATUS_SUFFIX.test(rest); i += 1) {
+      if (!/postponed\)?\s*$/i.test(rest)) played = true;
+      rest = rest.replace(STATUS_SUFFIX, "").trim();
     }
+    rest = withoutGameLabel(rest).replace(TRAILING_CLOCK, "").trim();
+    // A field comes off only where a name is left before it: "vs. Diamond Jax" is a team.
+    const unfielded = rest.replace(TRAILING_FIELD, "").trim();
+    if (splitOpponent(unfielded).opponent && !/^(?:vs\.?|v\.?|@|at)$/i.test(unfielded)) {
+      rest = unfielded;
+    }
+    if (scores) continue;
+    const trailing = /\s((?:[wlt]\s*)?\d{1,3}\s*[-–—]\s*\d{1,3})(\s+tie)?\s*$/i.exec(rest);
+    if (!trailing) continue;
+    const written = trailing[1] ?? "";
+    scores = readResult(`${written}${trailing[2] ?? ""}`);
+    // A result that says two things, "T 5-3" or "5-3 Tie", is not a score and not a name either:
+    // left on the line it was a team called "Storm T 5-3".
+    if (!scores) return null;
+    lettered = /^[wlt]/i.test(written);
+    if (isAgeSpan(written) && trailing[2] === undefined) ageSpan = written;
+    rest = rest.slice(0, trailing.index).trim();
   }
 
   // Then the date off the front, however it is written.
@@ -514,19 +698,45 @@ const rowFromLine = (line: string, context: DateContext): ParsedGameRow | null =
     scores = undefined;
   }
 
-  rest = rest.replace(/^\d{1,2}:\d{2}\s*(?:am|pm)?\s*/i, "").trim();
+  // The start, after the day: "6:00 PM", a bare "6pm" or "6 PM" (which stayed on the name, "6pm @
+  // Ambush"), its time zone, "Noon", or a start not set yet before the marker, "TBD vs. Storm". Then
+  // the game's own number.
+  rest = rest
+    .replace(LEADING_CLOCK, "")
+    .replace(/^\d{1,2}:\d{2}\s*(?:am|pm)?\s*/i, "")
+    .replace(LEADING_UNSET_START, "")
+    .replace(LEADING_GAME_LABEL, "")
+    .trim();
   const { opponent, isHome } = splitOpponent(rest);
   if (!opponent) return null;
 
   // A game row carries at least one of: a date, a score, or a vs/@ marker. Without any of those
   // the line is prose, and calling it an opponent would import a sentence as a team.
   if (date === undefined && scores === undefined && isHome === undefined) return null;
+  if (namesNobody(opponent)) return null;
+  // A whole score still inside the name is a result this reader could not place ("6-5 in 8"), and
+  // a name holding one is no team's.
+  if (/\d{1,3}\s*[-–—]\s*\d{1,3}/.test(withoutAgeSpans(opponent))) return null;
 
-  return {
-    teamB: opponent,
-    ...(date ? { date } : {}),
-    ...(scores ? { scoreA: scores.teamScore, scoreB: scores.opponentScore } : {}),
-  };
+  const dated = date ? { date } : {};
+  const scored = scores ? { scoreA: scores.teamScore, scoreB: scores.opponentScore } : {};
+  const inner = isHome === undefined ? [...opponent.matchAll(INNER_MARKER)] : [];
+  const [marker] = inner;
+  if (marker) {
+    // Both sides named, as a league's own listing writes a game: "Comets vs Rockets 6-5" was one
+    // team called "Comets vs Rockets". The score is in the order the sides were written; a result
+    // letter says who won without saying which of the two it is about, and two markers name three
+    // sides, so neither is read.
+    const teamA = opponent.slice(0, marker.index).trim();
+    const teamB = opponent.slice((marker.index ?? 0) + marker[0].length).trim();
+    if (inner.length > 1 || lettered || !teamA || !teamB) return null;
+    return { teamA, teamB, ...dated, ...scored };
+  }
+  // After its own marker, a second one names a third side: "vs. Comets vs Rockets". An "at" there
+  // is as likely a place, or a word of the name, and stays.
+  if (isHome !== undefined && /\s*@\s*|\s+(?:vs\.?|v\.?|versus)\s+/i.test(opponent)) return null;
+
+  return { teamB: opponent, ...dated, ...scored };
 };
 
 /**
@@ -579,6 +789,26 @@ const withoutPlaceholderScore = (row: ParsedGameRow, today: string): ParsedGameR
   return fixture;
 };
 
+/** A row's cells as a header would be read, joined, for telling the same header come again. */
+const headerKeys = (cells: string[]): string => cells.map(headerKey).join("|");
+
+/**
+ * A day written with commas in it at the front of a line, "Sat, Aug 22, 2026" or "August 22,
+ * 2026", with the commas taken out, so that splitting the line at its commas leaves the day whole.
+ * Split there, "Sat, Aug 22, 2026 vs. Velocirabbits W 6-5" was three cells and a game against a
+ * team called "Sat", and "August 22, 2026,Storm,6,5" one against "2026".
+ */
+const DAY_WITH_COMMAS = new RegExp(
+  `^(?:(${WEEKDAY_WORD}),\\s+(?=${MONTH_WORD}\\s+\\d))?(?:(${MONTH_WORD}\\s+\\d{1,2}(?:st|nd|rd|th)?),(\\s*\\d{4})(?!\\d))?`,
+  "i"
+);
+const withDayUnsplit = (line: string): string =>
+  line.replace(
+    DAY_WITH_COMMAS,
+    (_whole, weekday?: string, day?: string, year?: string) =>
+      `${weekday === undefined ? "" : `${weekday} `}${day === undefined ? "" : `${day} ${(year ?? "").trim()}`}`
+  );
+
 /** `today` is only ever passed by a test; the app reads the clock. */
 export const parseScheduleText = (
   text: string,
@@ -596,6 +826,10 @@ export const parseScheduleText = (
   const skipped: string[] = [];
   const subjects = new Set<string>();
   let map: ColumnMap | null = null;
+  /** The header as written, to know it when it comes again; undefined under guessed columns. */
+  let headerWritten: string | undefined;
+  /** The columns were guessed from the first row's cells rather than named by a header. */
+  let positional = false;
 
   /** Keeps a row, and its date's month and year for the dates after it (`contextYear`). */
   const keep = (row: ParsedGameRow) => {
@@ -633,21 +867,35 @@ export const parseScheduleText = (
       return;
     }
 
-    const cells = splitCells(cellsLine, delimiter);
+    const cells = splitCells(delimiter === "," ? withDayUnsplit(cellsLine) : cellsLine, delimiter);
     if (cells.length >= 2) {
       if (!map) {
         const header = readHeader(cells);
         if (header) {
           map = header;
+          headerWritten = headerKeys(cells);
           return;
         }
         map = positionalMap(cells);
+        positional = true;
+        if (!map) {
+          skipped.push(line);
+          return;
+        }
       }
+      // The header again, where a site prints one for each week or page: it is no game. Read once
+      // and then as a row, it was a game between "Home Team" and "Away Team", or one against a
+      // team called "Opponent". Only the same header, cell for cell: a row of data can hold two of
+      // a header's words ("Storm,Home,Final") and is still a game.
+      if (headerWritten !== undefined && headerKeys(cells) === headerWritten) return;
       const columns: ColumnMap = map;
       let row =
         columns.kind === "schedule"
           ? rowFromCells(cells, columns, context)
           : matchupFromCells(cells, columns, context);
+      // Where the columns were guessed, a row laid out another way can put a start time or a field
+      // where the first row had its opponent; that is no team, and the row is handed back.
+      if (positional && row && isAsideCell(row.teamB)) row = null;
 
       if (columns.kind === "schedule" && row && columns.subject !== undefined) {
         // A Team column names *this row's* team. Without copying it onto the row, a multi-team

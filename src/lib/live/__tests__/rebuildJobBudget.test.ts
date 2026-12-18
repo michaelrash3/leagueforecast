@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { coerceLedger, reserveRun, runCost, settleRun } from "../rebuildLedger";
-import { rebuildRetryAt, reserveRebuildJob } from "../rebuildJobBudget";
+import {
+  REBUILD_JOB_LOST_SLACK_S,
+  rebuildRetryAt,
+  reserveRebuildJob,
+  settleLostJob,
+} from "../rebuildJobBudget";
 import { REBUILD_SIZE } from "../rebuildWorkerProtocol";
 
 const DAY = "2026-10-13";
@@ -88,6 +93,54 @@ describe("the durable rebuild's compute reservation", () => {
       endedAt: AT,
     });
     expect(actualFailure).toMatchObject({ failures: 3, pausedDay: DAY });
+  });
+  it("charges a killed job to the end of its lease, not the day it reserved", () => {
+    const reserved = reserveRebuildJob(ledger({ engine: "job-v1" }), DAY, AT, "killed");
+    if (!reserved.ok) throw new Error("not reserved");
+    // The whole day is reserved, and a job killed a minute in settles none of it.
+    expect(reserved.next).toMatchObject({ dayGiBs: 10000, open: { by: "killed" } });
+    const afterReservation = new Date(Date.parse(AT) + 1251_000).toISOString();
+    // What that left before: busy to the reservation's end, then the day's cap until midnight.
+    expect(reserveRebuildJob(reserved.next, DAY, AT, "next")).toMatchObject({ why: "busy" });
+    expect(reserveRebuildJob(reserved.next, DAY, afterReservation, "next")).toMatchObject({
+      ok: false,
+      why: "day-cap",
+    });
+    // Killed sixty seconds in, its last renewal at fifty: the lease ended at a hundred and forty.
+    const lapsed = { owner: "killed", until: Date.parse(AT) + 140_000 };
+    const settled = settleLostJob(reserved.next, lapsed, DAY)!;
+    const seconds = 140 + REBUILD_JOB_LOST_SLACK_S;
+    expect(settled).toMatchObject({
+      open: null,
+      dayGiBs: seconds * REBUILD_SIZE.gib,
+      monthGiBs: seconds * REBUILD_SIZE.gib,
+      monthVcpuS: seconds * REBUILD_SIZE.cpu,
+      failures: 1,
+      dayFailed: 1,
+      lastEndedAt: new Date(lapsed.until).toISOString(),
+    });
+    const next = reserveRebuildJob(settled, DAY, new Date(lapsed.until).toISOString(), "next");
+    expect(next.ok).toBe(true);
+    expect(next.spanS).toBe(1250 - seconds);
+  });
+  it("never charges a killed job more than it reserved, nor less than Cloud Run's minute, nor another's run", () => {
+    const tight = reserveRebuildJob(ledger({ engine: "job-v1", dayGiBs: 8400 }), DAY, AT, "killed");
+    if (!tight.ok) throw new Error("not reserved");
+    expect(tight.spanS).toBe(200);
+    // Two hundred seconds reserved, and a lease that ran five minutes on: the reservation stands.
+    expect(
+      settleLostJob(tight.next, { owner: "killed", until: Date.parse(AT) + 300_000 }, DAY)
+    ).toMatchObject({ dayGiBs: 10000, open: null, failures: 1 });
+    // A lease that ended before the reservation was made says nothing of it but the slack.
+    expect(
+      settleLostJob(tight.next, { owner: "killed", until: Date.parse(AT) - 5_000 }, DAY)
+    ).toMatchObject({
+      dayGiBs: 8400 + REBUILD_JOB_LOST_SLACK_S * REBUILD_SIZE.gib,
+      lastEndedAt: new Date(AT).toISOString(),
+    });
+    expect(settleLostJob(tight.next, { owner: "another", until: Date.parse(AT) }, DAY)).toBeNull();
+    expect(settleLostJob(ledger(), { owner: "killed", until: Date.parse(AT) }, DAY)).toBeNull();
+    expect(settleLostJob(null, { owner: "killed", until: Date.parse(AT) }, DAY)).toBeNull();
   });
   it("queues itself at New York's next day or month, including both daylight-saving transitions", () => {
     expect(rebuildRetryAt("day-cap", DAY, Date.parse(AT)).toISOString()).toBe(

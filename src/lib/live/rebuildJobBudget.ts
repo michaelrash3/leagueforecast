@@ -1,5 +1,6 @@
 import { shiftIsoDay } from "../date";
-import { reserveRun, runCost, type Ledger, type ReserveRefusal } from "./rebuildLedger";
+import type { LapsedOwner } from "./rebuildJobControl";
+import { reserveRun, runCost, settleRun, type Ledger, type ReserveRefusal } from "./rebuildLedger";
 import { REBUILD_SIZE } from "./rebuildWorkerProtocol";
 
 export const REBUILD_JOB_MAX_S = 7200;
@@ -40,6 +41,53 @@ export const reserveRebuildJob = (ledger: Ledger | null, day: string, at: string
     spanS,
     limiting: monthSeconds <= daySeconds ? "month-cap" : "day-cap",
   };
+};
+
+/**
+ * What a killed job may have been billed for before the reservation it left open, and so is added
+ * to the time that reservation was held: the start-up its metering counts (`REBUILD_STARTUP_S`, 20
+ * s), the ninety seconds a retry may have waited for the lease of the attempt before it
+ * (`REBUILD_JOB_LEASE_MS`), and the claim and the reads between, which take seconds and have ten.
+ */
+export const REBUILD_JOB_LOST_SLACK_S = 120;
+
+/**
+ * The ledger once the run a killed job left open is settled by what is known of it, or null where
+ * the open run is not that job's (nothing is then written).
+ *
+ * A job reserves all the day has left, up to two hours, so that it may run that long. Killed (the
+ * instance out of memory, or taken away), it settles nothing, and the next reserve left the whole
+ * reservation charged, as `reserveRun` does for a run that never settled: the day then stood at its
+ * cap, the job that found it deferred to New York's next midnight, and every job after it until
+ * then. With the default caps that is a day's 10,000 GiB-seconds charged for a run that may have
+ * lasted a minute.
+ *
+ * The job's lease says how long it can have lasted: `lapsed.until`, by which it had stopped
+ * (`LapsedOwner`). So it is charged from its reservation to then and `REBUILD_JOB_LOST_SLACK_S`
+ * more, at least the minute Cloud Run bills and at most what it reserved, and counted as the
+ * failure it was. That errs over what it spent, as the ledger does everywhere, by two minutes
+ * rather than by the rest of the day.
+ */
+export const settleLostJob = (
+  ledger: Ledger | null,
+  lapsed: LapsedOwner,
+  today: string
+): Ledger | null => {
+  const open = ledger?.open;
+  if (!ledger || !open || open.by !== lapsed.owner) return null;
+  const held = Math.max(0, (lapsed.until - Date.parse(open.at)) / 1000);
+  const most = runCost(Math.max(60, held + REBUILD_JOB_LOST_SLACK_S), REBUILD_SIZE);
+  return settleRun(ledger, {
+    at: open.at,
+    by: open.by,
+    used: {
+      gibs: Math.min(open.cost.gibs, most.gibs),
+      vcpuS: Math.min(open.cost.vcpuS, most.vcpuS),
+    },
+    failed: true,
+    today,
+    endedAt: new Date(Math.max(lapsed.until, Date.parse(open.at))).toISOString(),
+  });
 };
 
 const newYorkMidnight = (day: string): number => {

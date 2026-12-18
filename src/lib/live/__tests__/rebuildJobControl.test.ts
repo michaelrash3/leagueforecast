@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rebuildJobControl, REBUILD_JOB_LEASE_MS } from "../rebuildJobControl";
+import { lapsedOwner, rebuildJobControl, REBUILD_JOB_LEASE_MS } from "../rebuildJobControl";
 import type { RebuildTask } from "../rebuildPlan";
 
 const TASK: RebuildTask = {
@@ -54,6 +54,30 @@ describe("one durable rebuild for arriving saves", () => {
     expect(await control.renew("old")).toBe(false);
     expect(await control.complete("old", 1)).toBe(false);
     expect(await control.release("old")).toBe(false);
+  });
+  it("keeps the owner a claim took the job from, and when its lease ended, but not a launcher's hold", async () => {
+    const { control, advance } = setup();
+    await control.request(TASK);
+    // The launcher's own hold names no run, so a claim over it records nothing.
+    expect(lapsedOwner((await control.claim("killed"))!)).toBeNull();
+    advance(30_000);
+    expect(await control.renew("killed")).toBe(true);
+    const leaseEnd = Date.parse(TASK.savedAt) + 30_000 + REBUILD_JOB_LEASE_MS;
+    advance(REBUILD_JOB_LEASE_MS + 1);
+    expect(lapsedOwner((await control.claim("next"))!)).toEqual({
+      owner: "killed",
+      until: leaseEnd,
+    });
+    // An owner that hands the job back leaves none to take it from: the record stays the last kill.
+    expect(await control.release("next")).toBe(true);
+    await control.request(TASK);
+    expect(lapsedOwner((await control.claim("third"))!)).toEqual({
+      owner: "killed",
+      until: leaseEnd,
+    });
+    expect(lapsedOwner({ lapsed: { owner: "", until: 5 } })).toBeNull();
+    expect(lapsedOwner({ lapsed: { owner: "x", until: "5" } })).toBeNull();
+    expect(lapsedOwner({})).toBeNull();
   });
   it("keeps new requests pending while budget is deferred and accepts them once budget returns", async () => {
     const { control, advance } = setup();

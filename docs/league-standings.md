@@ -536,7 +536,18 @@ Team 2" is two squads of one name, and "Cubs 10 @ Reds 10" a number written on e
 0 @ Wolves 0" is a 0-0, as nothing else can be. A line with no comma past its day is split at its
 bars, as sites print "Sat Apr 12 | 9:00 AM | Falcons @ Wolves | Riverside Park", and read as cells,
 the place left out; a CSV's cells are its commas, so a bar there stays in a name, and a line with no
-cell wholly a day, a time or a field is read whole, "Aces | Blue @ Wolves" included. A line with two
+cell wholly a day, a time or a field is read whole, "Aces | Blue @ Wolves" included. What a site
+prints after the game is taken off before the score is looked for, which had to end the line to be
+read: a status in brackets or with its innings ("7-7 (F/8)", "Final/6", "(8 inn)"), which game of
+the day it is ("(DH)", "Game 2", and "Game 1" before the sides or in a cell of its own), and "Tie"
+after a level score. Left on, each stayed on the second side, "Comets vs Rockets 7-7 (F/8)" a game
+with no score against a team called "Rockets 7-7 (F/8)". Each side's record ("Comets (2-1) @
+Rockets (1-2)") and its seed ("#3 Comets") come off too, two age spans in brackets ("Falcons
+(9-10)") staying; a score cell is read with its status on it, and a number before the teams of a
+bare row is the game's own, not one of three runs. A result letter ("W 6-5", which two sides cannot
+share), a tie on two different numbers, a score with more after it ("6-5 OT") and a bracket's slot
+("Game 5 Winner") are listed as left out. A place after a dash ("Rockets - Riverside Park") cannot be
+told from a name written that way ("Aces - Blue") and stays. A line with two
 markers, a TBD side, a game cancelled, rained out, postponed or suspended, or a day no calendar has
 ("Apr 31", never rolled on to May 1) is listed as left out rather than guessed at. A date with no
 year is placed in the year the paste wrote (on the date, in a heading, or in a title such as "Spring
