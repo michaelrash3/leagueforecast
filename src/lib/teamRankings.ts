@@ -4201,26 +4201,20 @@ export const filedTeamIds = (games: readonly ScoutGame[]): Set<string> => {
   return ids;
 };
 
+/** The clubs other than `teamId` already under the name `key`, in the roster's order. */
+const namesakesOf = (teamId: string, key: string, teams: readonly ScoutTeam[]): ScoutTeam[] =>
+  teams.filter((team) => team.id !== teamId && teamNameKey(team.name) === key);
+
 /**
- * The club a team renamed to `key` is folded into: the one already under that name, and where
- * several are, the one this team shares a page with.
- *
- * A name is not one club on a nationwide roster, where a stored name has its age taken off: there
- * is a Tigers in Texas at 12U and a Tigers in Ohio at 10U. The first of them in the roster was
- * taken, whichever it was, so a stand-in "Tigres" holding one 10U Ohio game, renamed to "Tigers"
- * with the Ohio 10U club on the very page, was folded into the Texas 12U club: the game counted
- * for a club that never played it, and moved that club's rating and its opponents'. So among
- * namesakes the one playing on the most pages this team plays on is taken, a pulled club before a
- * stand-in where they tie; and only where none shares a page is it the first, as it was.
+ * How many of the pages `teamId` plays on each of `namesakes` plays on too, by the namesake's id:
+ * a page being one a game of the club's is filed on, or one a GameChanger team of its is.
  */
-const namesakeToFoldInto = (
+const pagesSharedWith = (
   teamId: string,
-  key: string,
+  namesakes: readonly ScoutTeam[],
   teams: readonly ScoutTeam[],
   games: readonly ScoutGame[]
-): ScoutTeam | undefined => {
-  const namesakes = teams.filter((team) => team.id !== teamId && teamNameKey(team.name) === key);
-  if (namesakes.length <= 1) return namesakes[0];
+): Map<string, number> => {
   const wanted = new Set([teamId, ...namesakes.map((team) => team.id)]);
   const pages = new Map<string, Set<string>>();
   const onPage = (id: string, page: string | undefined) => {
@@ -4235,12 +4229,42 @@ const namesakeToFoldInto = (
   });
   teams.forEach((team) => team.gcTeams?.forEach((link) => onPage(team.id, link.ageGroupId)));
   const own = pages.get(teamId) ?? new Set<string>();
-  const shared = (team: ScoutTeam) =>
-    [...(pages.get(team.id) ?? [])].filter((page) => own.has(page)).length;
+  return new Map(
+    namesakes.map((team) => [
+      team.id,
+      [...(pages.get(team.id) ?? [])].filter((page) => own.has(page)).length,
+    ])
+  );
+};
+
+/**
+ * The club a team renamed to `key` is folded into: the one already under that name, and where
+ * several are, the one this team shares a page with.
+ *
+ * A name is not one club on a nationwide roster, where a stored name has its age taken off: there
+ * is a Tigers in Texas at 12U and a Tigers in Ohio at 10U. The first of them in the roster was
+ * taken, whichever it was, so a stand-in "Tigres" holding one 10U Ohio game, renamed to "Tigers"
+ * with the Ohio 10U club on the very page, was folded into the Texas 12U club: the game counted
+ * for a club that never played it, and moved that club's rating and its opponents'. So among
+ * namesakes the one playing on the most pages this team plays on is taken, a pulled club before a
+ * stand-in where they tie; and only where none shares a page is it the first, as it was.
+ *
+ * That is one club only where one namesake shares a page. Where several do, or none does, it is a
+ * guess, and the page asks which is meant before it folds (`renameChoices`).
+ */
+const namesakeToFoldInto = (
+  teamId: string,
+  key: string,
+  teams: readonly ScoutTeam[],
+  games: readonly ScoutGame[]
+): ScoutTeam | undefined => {
+  const namesakes = namesakesOf(teamId, key, teams);
+  if (namesakes.length <= 1) return namesakes[0];
+  const shared = pagesSharedWith(teamId, namesakes, teams, games);
   let best: ScoutTeam | undefined;
   let bestShared = 0;
   namesakes.forEach((team) => {
-    const count = shared(team);
+    const count = shared.get(team.id) ?? 0;
     const pulledOverStandIn =
       count === bestShared && Boolean(team.gcTeams?.length) && !best?.gcTeams?.length;
     if (count > bestShared || (count > 0 && pulledOverStandIn)) {
@@ -4252,6 +4276,92 @@ const namesakeToFoldInto = (
 };
 
 /**
+ * The clubs a team renamed to `nextName` could be meant to fold into, where the name does not
+ * say which: likeliest first. None where the name is free or one club's, and none where exactly
+ * one of its holders shares a page with the team, which is the club `renameScoutTeam` takes and
+ * the question before the merge names.
+ *
+ * Two namesakes on the team's own page is the case the page rule cannot settle: two clubs called
+ * Tigers at 10U, in Ohio and in Kentucky, both on the page the stand-in "Tigres" played on. The
+ * one sharing the most pages was taken, a pulled club before a stand-in and otherwise whichever
+ * the roster held first, and the question named that one alone, so the owner was asked to approve
+ * a choice with nothing to say there had been one. Where none shares a page the first in the
+ * roster was taken the same way. Both are asked now: the holders sharing a page where any do,
+ * every holder where none does, in the order the rule would have taken them.
+ */
+export const renameChoices = (
+  teamId: string,
+  nextName: string,
+  teams: readonly ScoutTeam[],
+  games: readonly ScoutGame[]
+): ScoutTeam[] => {
+  const display = cleanTeamName(nextName).trim();
+  if (!display) return [];
+  const namesakes = namesakesOf(teamId, teamNameKey(display), teams);
+  if (namesakes.length <= 1) return [];
+  const shared = pagesSharedWith(teamId, namesakes, teams, games);
+  const sharing = namesakes.filter((team) => (shared.get(team.id) ?? 0) > 0);
+  if (sharing.length === 1) return [];
+  const pulled = (team: ScoutTeam) => (team.gcTeams?.length ? 1 : 0);
+  // A stable sort, so clubs level on both keep the roster's order.
+  return [...(sharing.length > 1 ? sharing : namesakes)].sort(
+    (a, b) => (shared.get(b.id) ?? 0) - (shared.get(a.id) ?? 0) || pulled(b) - pulled(a)
+  );
+};
+
+/** A club a rename could mean, as the page lists it to be picked (`renameChoiceRows`). */
+export type RenameChoice = { id: string; name: string; detail: string };
+
+/**
+ * `choices` as the page lists them: each club's name, and what tells it from another of the name.
+ * Where it is from, the pages it plays on, how many games it has, and whether it was pulled from
+ * GameChanger or is known only by the name, since two clubs of one name on one page differ in
+ * little else.
+ */
+export const renameChoiceRows = (
+  choices: readonly ScoutTeam[],
+  games: readonly ScoutGame[],
+  ageGroups: readonly AgeGroup[]
+): RenameChoice[] => {
+  const wanted = new Set(choices.map((team) => team.id));
+  const played = new Map<string, number>();
+  const pages = new Map<string, Set<string>>();
+  const note = (id: string, page: string | undefined, counts: boolean) => {
+    if (!wanted.has(id)) return;
+    if (counts) played.set(id, (played.get(id) ?? 0) + 1);
+    if (!page) return;
+    const held = pages.get(id) ?? new Set<string>();
+    held.add(page);
+    pages.set(id, held);
+  };
+  games.forEach((game) => {
+    note(game.teamAId, game.ageGroupId, true);
+    // A club's game against its own name is one game.
+    if (game.teamBId !== game.teamAId) note(game.teamBId, game.ageGroupId, true);
+  });
+  choices.forEach((team) => team.gcTeams?.forEach((link) => note(team.id, link.ageGroupId, false)));
+  return choices.map((team) => {
+    const on = pages.get(team.id);
+    const count = played.get(team.id) ?? 0;
+    return {
+      id: team.id,
+      name: team.name,
+      detail: [
+        [team.city, team.state].filter(Boolean).join(", "),
+        ageGroups
+          .filter((group) => on?.has(group.id))
+          .map((group) => group.name)
+          .join(", "),
+        `${count} game${count === 1 ? "" : "s"}`,
+        team.gcTeams?.length ? "pulled from GameChanger" : "known by name only",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    };
+  });
+};
+
+/**
  * Renames a team, merging it into an existing one when the new name is already taken.
  *
  * The merge is the point. A schedule that listed an opponent as "TBD", or a name typed two ways,
@@ -4260,13 +4370,18 @@ const namesakeToFoldInto = (
  *
  * A game between the two teams being merged would become a team playing itself, which is not a
  * result; those are dropped rather than kept as a nonsense row.
+ *
+ * `intoId` is the holder of the name the person picked where several hold it (`renameChoices`);
+ * without one, or with one that does not hold the name, the club is the page rule's
+ * (`namesakeToFoldInto`).
  */
 export const renameScoutTeam = (
   teamId: string,
   nextName: string,
   teams: ScoutTeam[],
   games: ScoutGame[],
-  ageGroups: AgeGroup[]
+  ageGroups: AgeGroup[],
+  intoId?: string
 ): {
   teams: ScoutTeam[];
   games: ScoutGame[];
@@ -4278,7 +4393,11 @@ export const renameScoutTeam = (
   if (!display) return { teams, games, mergedInto: null, droppedGames: 0, collapsedGames: 0 };
 
   const key = teamNameKey(display);
-  const target = namesakeToFoldInto(teamId, key, teams, games);
+  const picked =
+    intoId === undefined
+      ? undefined
+      : namesakesOf(teamId, key, teams).find((team) => team.id === intoId);
+  const target = picked ?? namesakeToFoldInto(teamId, key, teams, games);
 
   if (!target) {
     return {

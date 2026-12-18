@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, type FocusEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, type FocusEvent } from "react";
 import { TeamDetailPanel, type MergeCandidate } from "../TeamDetailPanel";
 import { TEAM_PANEL_ID } from "../teamPanelId";
 import { leagueLinkOf } from "../../lib/live/views/clubShape";
@@ -129,6 +129,8 @@ export default function LiveClubPanel({
     if (foldedInto) onFolded(foldedInto);
   }, [foldedInto, onFolded]);
   const names = useMemo(() => new Map(Object.entries(card?.names ?? {})), [card]);
+  // The clubs the server last listed for a rename to pick from, by id: what the one picked is called.
+  const renameNames = useRef<ReadonlyMap<string, string>>(new Map());
   // Worked out again only when the card read or the board handed in is a new one.
   const gameNotes = useMemo(() => {
     const fit = board?.view.fit;
@@ -191,26 +193,44 @@ export default function LiveClubPanel({
     );
   };
 
-  const rename = async (name: string) => {
-    const preview = await ask({ kind: "rename.preview", teamId: team.id, name });
-    if (!preview) return;
-    if (preview.into) {
-      await fold(preview.into.id, preview.into.name, preview.games, preview.dropped);
-      return;
-    }
-    await edit({ kind: "team.rename", teamId: team.id, name }, { done: "Team renamed." });
-  };
-
-  const mergeInto = async (intoId: string) => {
+  const mergeInto = async (intoId: string, named?: string) => {
     const preview = await ask({ kind: "merge.preview", fromId: team.id, intoId, adopt });
     if (!preview) return;
     const intoName =
-      others.find((candidate) => candidate.id === intoId)?.name ?? names.get(intoId) ?? "it";
+      named ??
+      others.find((candidate) => candidate.id === intoId)?.name ??
+      names.get(intoId) ??
+      "it";
     if (!preview.found) {
       say(`${intoName} is not a club in the cloud copy to fold into, so nothing was changed.`);
       return;
     }
     await fold(intoId, intoName, preview.games, preview.dropped);
+  };
+
+  /*
+   * Where the server says several clubs could be meant by the name (`rename.preview`'s choices),
+   * nothing is sent: they go back to the panel, which asks which and calls again with the one
+   * picked. That one is folded into as any club picked under Same team as is, with the counts of
+   * its own fold, under the name the server listed it by.
+   */
+  const rename = async (name: string, intoId?: string) => {
+    if (intoId !== undefined) {
+      await mergeInto(intoId, renameNames.current.get(intoId));
+      return undefined;
+    }
+    const preview = await ask({ kind: "rename.preview", teamId: team.id, name });
+    if (!preview) return undefined;
+    if (preview.choices && preview.choices.length > 1) {
+      renameNames.current = new Map(preview.choices.map((choice) => [choice.id, choice.name]));
+      return preview.choices;
+    }
+    if (preview.into) {
+      await fold(preview.into.id, preview.into.name, preview.games, preview.dropped);
+      return undefined;
+    }
+    await edit({ kind: "team.rename", teamId: team.id, name }, { done: "Team renamed." });
+    return undefined;
   };
 
   const leagueLink = leagueLinkOf(shown, ageGroupId);
@@ -232,7 +252,7 @@ export default function LiveClubPanel({
         {...(standing ? { standing } : {})}
         {...(watch ? { watch } : {})}
         {...(mine ? { mine } : {})}
-        onRename={(name) => void rename(name)}
+        onRename={rename}
         onSetState={(typed) => {
           const state = typed.trim() === "" ? null : (normalizeState(typed) ?? null);
           void edit(

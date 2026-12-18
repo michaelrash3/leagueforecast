@@ -1,4 +1,4 @@
-import { Fragment, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   countedInWindow,
   countsTowardRating,
@@ -17,6 +17,7 @@ import {
   type AgeGroup,
   type GcAgeSource,
   type GcTeamLink,
+  type RenameChoice,
   type ScoutGame,
   type ScoutRankingRow,
   type ScoutTeam,
@@ -74,7 +75,15 @@ type TeamDetailPanelProps = {
    * `"pick"` alone the link is the club's id, which a new name keeps.
    */
   leagueLink?: "name" | "pick";
-  onRename: (nextName: string) => void;
+  /**
+   * Renames the club, or folds it into the club already under the name. Where several clubs are
+   * under it and the name does not say which (`renameChoices`), nothing is changed and they are
+   * answered instead: the panel asks which is meant, and calls again with the one picked.
+   */
+  onRename: (
+    nextName: string,
+    intoId?: string
+  ) => void | Promise<readonly RenameChoice[] | undefined | void>;
   /** Two letters, or empty to clear it. */
   /** Sets the club's state, or clears it for ""; false when the store would not keep it. */
   onSetState: (state: string) => boolean;
@@ -433,6 +442,29 @@ export function TeamDetailPanel({
   const renamed = trimmed.length > 0 && trimmed !== team.name;
   const headingId = useId();
 
+  /*
+   * The clubs the name typed could mean, once the rename has answered with them, and the one
+   * picked. For the name they were answered for: typed on, the question is about another name and
+   * goes. The first of them is focused as they appear, since they are drawn under a button the
+   * person has just pressed and nothing else says the press was heard.
+   */
+  const [asked, setAsked] = useState<{ name: string; choices: readonly RenameChoice[] } | null>(
+    null
+  );
+  const [intoPick, setIntoPick] = useState("");
+  const whichId = useId();
+  const whichRef = useRef<HTMLFieldSetElement>(null);
+  const asking = asked && asked.name === trimmed ? asked.choices : null;
+  useEffect(() => {
+    if (asked) whichRef.current?.querySelector("input")?.focus();
+  }, [asked]);
+  const rename = async () => {
+    const choices = await onRename(trimmed);
+    if (!choices || choices.length === 0) return;
+    setIntoPick("");
+    setAsked({ name: trimmed, choices });
+  };
+
   const wouldMerge =
     renamed &&
     [...teamNameById.entries()].some(
@@ -703,12 +735,60 @@ export function TeamDetailPanel({
                     <button
                       type="button"
                       disabled={leagueLink === "name" || !renamed}
-                      onClick={() => onRename(trimmed)}
+                      onClick={() => void rename()}
                       className={button.ghost}
                     >
                       {wouldMerge ? "Merge" : "Rename"}
                     </button>
                   </div>
+                  {asking && (
+                    <fieldset
+                      ref={whichRef}
+                      className="mt-2 rounded-lg border border-amber-300 px-3 pb-3 dark:border-amber-700"
+                    >
+                      <legend className="px-1 text-xs font-semibold text-amber-700 dark:text-amber-500">
+                        Which {asking[0]?.name ?? trimmed}?
+                      </legend>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {asking.length} clubs are called that, and the name alone does not say which
+                        this team is. Pick one, and every game here moves to it.
+                      </p>
+                      <ul className="mt-1">
+                        {asking.map((choice) => (
+                          <li key={choice.id}>
+                            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                              <input
+                                type="radio"
+                                name={whichId}
+                                value={choice.id}
+                                checked={intoPick === choice.id}
+                                onChange={() => setIntoPick(choice.id)}
+                              />
+                              <span>
+                                <span className="font-semibold text-slate-950 dark:text-white">
+                                  {choice.name}
+                                </span>
+                                {choice.detail && (
+                                  <span className="text-slate-500 dark:text-slate-400">
+                                    {" "}
+                                    · {choice.detail}
+                                  </span>
+                                )}
+                              </span>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                      <button
+                        type="button"
+                        disabled={!intoPick}
+                        onClick={() => void onRename(trimmed, intoPick)}
+                        className={`mt-1 ${button.ghost}`}
+                      >
+                        Merge into it
+                      </button>
+                    </fieldset>
+                  )}
                   {leagueLink === "name" ? (
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                       This team comes from a League Standings season, so its name is set there.

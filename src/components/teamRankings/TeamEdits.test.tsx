@@ -512,6 +512,60 @@ describe("the clean-up edits", () => {
     );
   });
 
+  /*
+   * Two clubs called Hawks on the page the misspelt one played on. The rename took one of them by a
+   * rule the owner never saw (a pulled club first, else the roster's first) and asked only whether
+   * to merge into that one.
+   */
+  it("asks which club is meant where two of the name are on the club's page, and folds into the one picked", async () => {
+    const user = userEvent.setup();
+    const harness = renderTeamRankings(
+      pool({
+        teams: [
+          ...pool().teams,
+          pulled("S-HAWK1", "Hawks"),
+          { ...pulled("S-HAWK2", "Hawks"), state: "KY", city: "Hebron" },
+          team("S-TYPO", "Hawkes"),
+        ],
+        games: [
+          ...pool().games,
+          game("typo", thisYear.id, "S-TYPO", "S-JAYS", 3, 1, { date: "2026-09-20" }),
+        ],
+        search: "?age=10&year=2027",
+      })
+    );
+    const panel = await openClub(user, "Hawkes");
+    const input = within(panel).getByLabelText("Team name");
+    await user.clear(input);
+    await user.type(input, "Hawks");
+    await user.click(within(panel).getByRole("button", { name: "Merge" }));
+
+    // Nothing is asked for, or merged, until one is picked.
+    const which = await within(panel).findByRole("group", { name: "Which Hawks?" });
+    const choices = within(which).getAllByRole("radio");
+    expect(choices.map((choice) => (choice.closest("label") as HTMLElement).textContent)).toEqual([
+      "Hawks · OH · 10U 2027 · 0 games · pulled from GameChanger",
+      "Hawks · Hebron, KY · 10U 2027 · 0 games · pulled from GameChanger",
+    ]);
+    expect(choices[0]).toHaveFocus();
+    expect(choices.every((choice) => !(choice as HTMLInputElement).checked)).toBe(true);
+    expect(within(which).getByRole("button", { name: "Merge into it" })).toBeDisabled();
+    expect(harness.requestConfirmation).not.toHaveBeenCalled();
+    expect(loadScoutTeams().some((entry) => entry.id === "S-TYPO")).toBe(true);
+
+    await user.click(within(which).getByRole("radio", { name: /Hebron, KY/ }));
+    await user.click(within(which).getByRole("button", { name: "Merge into it" }));
+
+    await waitFor(() =>
+      expect(loadScoutTeams().some((entry) => entry.id === "S-TYPO")).toBe(false)
+    );
+    expect(harness.requestConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Merge into Hawks (KY)?" })
+    );
+    expect(stored("typo")?.teamAId).toBe("S-HAWK2");
+    expect(loadScoutTeams().map((entry) => entry.id)).toContain("S-HAWK1");
+  });
+
   it("locks the name of a club League Standings made on a page its league games are not on", async () => {
     const user = userEvent.setup();
     renderTeamRankings(pool({ ...leagueOnPage(), search: "?age=10&year=2027" }));

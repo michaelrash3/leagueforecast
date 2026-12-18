@@ -6,6 +6,7 @@ import type { ModelCheckAnswer, ScoutBacktestResult } from "../scoutBacktest";
 import { CLOSED_LEVEL_CHECK } from "./closedLevelRecord";
 import { coerceNamedCheck } from "../teamRankings/namedGames";
 import { SEASON_SEGMENT_ORDER } from "../teamRankings/seasons";
+import type { RenameChoice } from "../teamRankings";
 import { coerceCommand, everyOne, oneAgeless } from "./commands";
 import { FIRST_ASIDES } from "./agelessSearchHit";
 import type { AgelessSearchAnswer, AnswerOf, FoldCounts, QueryAnswer, QueryKind } from "./queries";
@@ -31,6 +32,16 @@ export const isCount = (value: unknown): value is number =>
 const foldOf = (raw: Record<string, unknown>): FoldCounts | null =>
   isCount(raw.games) && isCount(raw.dropped) && raw.dropped <= raw.games
     ? { games: raw.games, dropped: raw.dropped }
+    : null;
+
+/** A club a rename could mean (`RenameChoice`), or null. */
+const renameChoiceOf = (raw: unknown): RenameChoice | null =>
+  isRecord(raw) &&
+  isString(raw.id) &&
+  typeof raw.name === "string" &&
+  typeof raw.detail === "string" &&
+  Object.keys(raw).length === 3
+    ? { id: raw.id, name: raw.name, detail: raw.detail }
     : null;
 
 /** A game a Pool health list names (`HealthGame`). */
@@ -704,11 +715,15 @@ export const coerceQueryAnswer = <K extends QueryKind>(
       if (into === null) {
         answer = { kind: "rename.preview", name: raw.name, into: null, ...fold };
       } else if (isRecord(into) && isString(into.id) && typeof into.name === "string") {
+        // The clubs to pick from, from a server that lists them: each as the page draws one.
+        const choices = raw.choices === undefined ? [] : everyOne(raw.choices, renameChoiceOf);
+        if (choices === null) break;
         answer = {
           kind: "rename.preview",
           name: raw.name,
           into: { id: into.id, name: into.name },
           ...fold,
+          ...(choices.length > 0 ? { choices } : {}),
         };
       }
       break;
