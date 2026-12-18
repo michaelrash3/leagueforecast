@@ -119,6 +119,30 @@ variants, a single combined `6-5` or `W 6-5` score column, quoted names
 containing commas, a `Team` column crediting each row to that team, and schedule
 lines like `SAT 22 vs. Velocirabbits W 6-5` under an `August 2026` heading.
 
+**What is beside the opponent is never part of its name** (`scheduleText.ts`). A
+site prints more on a line than who played and how it went, and each of these
+used to stay on the opponent and so make a new team of it, with nothing in the
+skipped list to say so: a status in brackets or with its innings (`W 6-5 (F/8)`,
+`Final/6`, `(8 inn)`); which game of a doubleheader it is (`(DH)`, `Game 2`); a
+start written without its minutes, with a time zone, or as `Noon` or `TBD`
+(`SUN 23 6pm @ Ambush` was a team called "6pm @ Ambush"); a field after the
+opponent; `Tie` after a level result. In a table with no header a start time, a
+weekday or a field between the date and the opponent is passed over, where
+`8/22/2026,6:00 PM,Velocirabbits,W 6-5` had been a game against "6:00 PM". A
+result cell is read with its status on it (`L 3-10 F/6` came in with no score),
+a header printed again partway down is no game (only the same header, cell for
+cell, since a row of data can hold two of a header's words), and a day written
+with commas (`Sat, Aug 22, 2026 vs. …`) is kept whole. A line naming both sides,
+`Comets vs Rockets 6-5`, is the two of them, the score in the order written.
+
+What cannot be read without a guess is listed as skipped instead: a result that
+says two things (`T 5-3`, `6-5 Tie`), a result letter on a line naming both
+sides, a whole score left inside a name, and what only ends like a score
+(`Record: 5-3`, `Overall 12-4`). A name that only looks like an aside is left
+alone: "Diamond Sox", "Bombers 9-10U", "Storm at Bat". A place written after a
+dash or an "at" cannot be told from a name written that way and still stays on
+it; the review table is where that is caught.
+
 Everything goes through a review table before it is saved. Two things are never
 guessed: a year that is not in the data (`8/22` alone gets no date rather than a
 wrong one), and a line that cannot be read, which is listed back as skipped.

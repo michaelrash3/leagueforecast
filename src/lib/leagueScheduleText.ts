@@ -15,13 +15,22 @@ import { todayIsoDay } from "./date";
 import {
   cellAt,
   clampScheduleName,
+  isAgeSpan,
+  LEADING_GAME_LABEL,
   monthOf,
+  MONTH_WORD,
   MONTH_YEAR,
+  ONLY_GAME_LABEL,
+  ONLY_TIME,
   parseScheduleDate,
   readHeader,
   SCHEDULE_TEXT_MAX_GAMES,
   splitCells,
   STATUS_SUFFIX,
+  TIME,
+  WEEKDAY_WORD,
+  withoutAgeSpans,
+  withoutGameLabel,
 } from "./scheduleText";
 import { squadYearFromName } from "./seasonNames";
 import { isPlaceholderName, pasteNameKey } from "./teamRankings/names";
@@ -58,10 +67,6 @@ export const pasteSquadYear = (
   today: string = todayIsoDay()
 ): number => linked ?? squadYearFromName(seasonLabel) ?? segmentOn(today).year;
 
-const MONTH_WORD =
-  "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
-const WEEKDAY_WORD =
-  "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|weds|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\\.?";
 /**
  * What a written day looks like: `2027-04-12`, `4/12`, `4-12-27`, `Apr 12`, `April 12th, 2027`,
  * `12 April`. Only real month words count, so "Marlins 10" is a team, not March 10th.
@@ -96,33 +101,6 @@ const ONLY_WEEKDAY = new RegExp(`^${WEEKDAY_WORD},?$`, "i");
 const NAMES_A_SEASON = /\b(?:fall|autumn|spring|summer)\b|\b(?:19|20)\d{2}\s*[-–/]\s*\d{2}\b/i;
 
 /**
- * A word in either case, letter by letter, for the patterns read with their case kept so that a
- * time zone is read in capitals alone (`TIME_ZONE`): "am" is `[aA][mM]`.
- */
-const anyCase = (word: string): string =>
-  word.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);
-const MERIDIEM_WORD = `(?:${["am", "pm", "a\\.m\\.", "p\\.m\\."].map(anyCase).join("|")})`;
-const CLOCK = `\\d{1,2}(?::\\d{2})?\\s*${MERIDIEM_WORD}|\\d{1,2}:\\d{2}`;
-/** A range of bare hours only with its AM or PM: "9-11" alone is as likely a score or a day. */
-const CLOCK_RANGE = `\\d{1,2}(?::\\d{2})?\\s*(?:${MERIDIEM_WORD}\\s*)?[-–—]\\s*\\d{1,2}(?::\\d{2})?\\s*${MERIDIEM_WORD}|\\d{1,2}:\\d{2}\\s*[-–—]\\s*\\d{1,2}:\\d{2}`;
-/**
- * A US time zone after a start, "EDT", "PT", "(CST)": in capitals, as sites print one. Read in any
- * case, a town's short form after a start was taken for one, and "6:30 PM Mt Comets" came in as a
- * team "Comets" beside the saved "Mt Comets".
- */
-const TIME_ZONE = "(?:\\s*\\(?[ECMP][SD]?T\\)?)?";
-/** "Noon" or "12 Noon": a number before it otherwise is a day, "Sat 26 Noon" under a month. */
-const START = `(?:(?:${CLOCK_RANGE}|${CLOCK})${TIME_ZONE}|(?:12(?::00)?\\s*)?${anyCase("noon")}|${anyCase("tba")}|${anyCase("tbd")})`;
-/**
- * A start time, which says nothing about who played: `9:00 AM`, `9am`, `18:30`; a range, `9:00-11:00
- * AM` or `9-11 AM`; with its time zone, `6:30 PM EDT`; `Noon`; or `TBA`, a start not set yet: beside
- * spaces or the commas of a line read whole. Read as names, the zone, the range and the word were
- * part of the team after them, "EDT Falcons" for every away team of a site that prints the zone.
- * No `i` flag, for the zone's sake: every other word in it is written in either case (`anyCase`).
- */
-const TIME = new RegExp(`(?:^|[\\s,])${START}(?=[\\s,]|$)`, "g");
-const ONLY_TIME = new RegExp(`^${START}$`);
-/**
  * Where it is played, at the end of a line: `Field 3`, `- Fld 2`, `@ Diamond B`. A bracketed end,
  * "(Blue)", is left alone, since it is as often part of a team's name as a place.
  */
@@ -141,19 +119,43 @@ const NOT_PLAYED =
 const ONLY_STATUS = /^(?:final|f\/\d+|complete|completed|forfeit(?:ed)?)$/i;
 /**
  * A cell that says when, where or how a game went and never who played it: a start time, a
- * weekday, a field or a status. Both row readers pass these over (`readCells`, `readBareRow`), one
- * list rather than two: the reader of a table with no header passed over only times and weekdays,
- * and read "Field 1" before the teams as a team (found by Codex on #456).
+ * weekday, a field, a status or which of the day's games it is. Both row readers pass these over
+ * (`readCells`, `readBareRow`), one list rather than two: the reader of a table with no header
+ * passed over only times and weekdays, and read "Field 1" before the teams as a team (found by
+ * Codex on #456). A doubleheader's label, "DH" or "Game 1", read as a side, lost its row.
  */
 const isAsideCell = (value: string): boolean =>
   ONLY_TIME.test(value) ||
   ONLY_WEEKDAY.test(value) ||
   ONLY_FIELD.test(value) ||
-  ONLY_STATUS.test(value);
-/** A final score at the end of a line, in the order the two sides were written. */
-const TRAILING_SCORE = /\s(\d{1,2})\s*[-–—]\s*(\d{1,2})$/;
+  ONLY_STATUS.test(value) ||
+  ONLY_GAME_LABEL.test(value);
+/**
+ * A cell as written, without a status after what it holds: "6-5 (F/6)" and "6-5 Final" are the
+ * score "6-5", which with the status on it was no score, and the game came in without one.
+ */
+const cellValue = (cell: string): string => {
+  let value = cell.trim();
+  for (let i = 0; i < 3 && STATUS_SUFFIX.test(value); i += 1) {
+    value = value.replace(STATUS_SUFFIX, "").trim();
+  }
+  return value;
+};
+/**
+ * A final score at the end of a line, in the order the two sides were written, with "Tie" after a
+ * level one, "6-6 Tie".
+ */
+const TRAILING_SCORE = /\s(\d{1,2})\s*[-–—]\s*(\d{1,2})(\s+tie)?$/i;
+/** A result letter before that score, "W 6-5": whose win it was, which two sides cannot share. */
+const RESULT_LETTER = /\s[wlt]$/i;
+/** A side's record in brackets after its name, "Comets (2-1)" or "(2-1-0)", as standings print it. */
+const RECORD = /\s*\((\d{1,2}-\d{1,2})(-\d{1,2})?\)$/;
+/** A seed or a game's number before a side, "#3 Comets". */
+const LEADING_NUMBER = /^#\d{1,3}\s+(?=\S)/;
 /** The same shape at the end of a name, as an age span is written: "Falcons 9-10". */
 const ENDS_LIKE_A_SCORE = /\s\d{1,2}\s*[-–—]\s*\d{1,2}$/;
+/** A whole score inside a side with more after it, or a side that is only a seed's number. */
+const NOT_A_SIDE = /\s\d{1,2}\s*[-–—]\s*\d{1,2}\s+\S|^#\d{1,3}$/;
 /** A side's own runs written after its name, "Falcons 7": the name, then the runs. */
 const SIDE_RUNS = /^(.*\S)\s+(\d{1,2})$/;
 const SCORE_CELL = /^(\d{1,2})\s*[-–—]\s*(\d{1,2})$/;
@@ -299,14 +301,28 @@ const readLine = (
     .trim();
   let runs: [number, number] | undefined;
   let scoreWritten = "";
-  // What trails the sides, in whatever order a site prints it: where, a status word, the score.
-  for (let pass = 0; pass < 3; pass += 1) {
-    rest = rest.replace(FIELD, "").replace(STATUS_SUFFIX, "").trim();
+  // A result that says two things, or says whose it is without saying which side that is.
+  let unreadable = false;
+  // What trails the sides, in whatever order a site prints it: where, a status word, which of the
+  // day's games it is, the score. The score had to end the line to be read, so with "(F/8)", "(DH)",
+  // "Game 2" or "Tie" after it, it and they stayed on the second side: "Comets vs Rockets 7-7 (F/8)"
+  // was a game with no score against a team called "Rockets 7-7 (F/8)".
+  for (let pass = 0; pass < 4; pass += 1) {
+    rest = withoutGameLabel(rest.replace(FIELD, "").replace(STATUS_SUFFIX, "").trim()).trim();
     const score = runs ? null : TRAILING_SCORE.exec(rest);
     if (score) {
       runs = [Number(score[1]), Number(score[2])];
       scoreWritten = score[0];
       rest = rest.slice(0, score.index).trim();
+      const level = runs[0] === runs[1];
+      if (score[3] !== undefined && !level) unreadable = true;
+      // "W 6-5" on a line naming two sides does not say which of them won, and a "T" over two
+      // different numbers is no tie: left on the line, the letter was the end of a team called
+      // "Rockets W".
+      if (RESULT_LETTER.test(rest)) {
+        if (!/t$/i.test(rest) || !level) unreadable = true;
+        rest = rest.replace(RESULT_LETTER, "");
+      }
     }
   }
 
@@ -319,15 +335,31 @@ const readLine = (
   rest = rest
     .replace(TIME, " ")
     .replace(/\s{2,}/g, " ")
-    .replace(/^[\s,·•|–—-]+|[\s,·•|–—-]+$/g, "");
+    .replace(/^[\s,·•|–—-]+|[\s,·•|–—-]+$/g, "")
+    .replace(LEADING_GAME_LABEL, "");
 
   const markers = [...rest.matchAll(MARKER)];
   if (markers.length === 0) return undefined;
   const marker = markers[0];
   if (markers.length > 1 || !marker) return "skip";
-  if (day === null) return "skip";
-  let first = clampScheduleName(rest.slice(0, marker.index));
-  let second = clampScheduleName(rest.slice((marker.index ?? 0) + marker[0].length));
+  if (day === null || unreadable) return "skip";
+  let first = clampScheduleName(rest.slice(0, marker.index).replace(LEADING_NUMBER, ""));
+  let second = clampScheduleName(
+    rest.slice((marker.index ?? 0) + marker[0].length).replace(LEADING_NUMBER, "")
+  );
+  // Each side's record after its name, "Comets (2-1) @ Rockets (1-2)", comes off both. Not two age
+  // spans, "Falcons (9-10) @ Wolves (9-10)", which are part of the names.
+  const firstRecord = RECORD.exec(first);
+  const secondRecord = RECORD.exec(second);
+  if (firstRecord && secondRecord) {
+    const spans = [firstRecord, secondRecord].every(
+      (record) => record[2] === undefined && isAgeSpan(record[1] ?? "")
+    );
+    if (!spans) {
+      first = first.slice(0, firstRecord.index);
+      second = second.slice(0, secondRecord.index);
+    }
+  }
   // Both sides ending alike, "Falcons 9-10 @ Wolves 9-10", is an age span written on each name,
   // not a final score on the second: it goes back on the name it came off. Not where the second
   // still ends in its own span, "Falcons 9-10 @ Wolves 9-10 6-5", whose last pair is the score
@@ -358,6 +390,9 @@ const readLine = (
   const hostSecond = /@|at/i.test(marker[0]);
   const [away, home] = hostSecond ? [first, second] : [second, first];
   if (!sidesOk(away, home)) return "skip";
+  // A whole score with more after it still on a side, "Rockets 6-5 OT", is a result this reader
+  // could not place, and a name holding one is no team's; nor is a bare seed, "#1".
+  if ([away, home].some((side) => NOT_A_SIDE.test(withoutAgeSpans(side)))) return "skip";
   return {
     day,
     away,
@@ -434,7 +469,7 @@ const readCells = (
   const scores: string[] = [];
   const numbers: string[] = [];
   for (const cell of cells) {
-    const value = cell.trim();
+    const value = cellValue(cell);
     if (!value) continue;
     if (isAsideCell(value)) {
       laidOut = true;
@@ -488,7 +523,7 @@ const readBareRow = (cells: string[], context: Context, squadYear: number): Game
   const names: string[] = [];
   const numbers: number[] = [];
   cells.forEach((cell) => {
-    const value = cell.trim();
+    const value = cellValue(cell);
     if (!value || isAsideCell(value)) return;
     // After the teams, what reads as runs is runs, never the day, as `readCells` reads it after the
     // game: under a month's heading "6,5" read as the 6th, and "6-5" as June 5th anywhere (found by
@@ -504,8 +539,10 @@ const readBareRow = (cells: string[], context: Context, squadYear: number): Game
       return;
     }
     if (pair) runs ??= [Number(pair[1]), Number(pair[2])];
-    else if (/^\d{1,2}$/.test(value)) numbers.push(Number(value));
-    else names.push(value);
+    else if (!/^\d{1,2}$/.test(value)) names.push(value);
+    // A number before the teams is the game's own, "9/12,1,Comets,Rockets,6,5": counted with the
+    // runs it made three numbers, which are no score, and the game came in without one.
+    else if (names.length > 0) numbers.push(Number(value));
   });
   // Its own day, never a heading's above it: under "April 10", a header this reader does not know
   // ("Game,Start,Side A,Side B") was a game between "Game" and "Start" (found by Codex on #456).
