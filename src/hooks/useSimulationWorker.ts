@@ -39,7 +39,7 @@ type BracketInput = {
   settings: Settings;
   /** When false, the sim is skipped entirely (e.g. the bracket view isn't visible). */
   enabled: boolean;
-  /** The Gold bracket's scores as kept, so a game already played is not drawn again. */
+  /** Both brackets' scores as kept, so a game already played is not drawn again. */
   bracketLogs?: Record<string, GameLog>;
 };
 

@@ -142,6 +142,7 @@ import {
   rankOptionsFromSettings,
   rankTeams,
   regularSeasonSettings,
+  silverBracketSize,
 } from "./lib/sim";
 import {
   addSeasons,
@@ -1179,15 +1180,16 @@ export default function App() {
     () =>
       buildBracketProjection({
         teams: modelRows,
-        // Everyone below the Gold bracket, where there is a postseason at all. With none, the Gold
-        // bracket is empty and this one took every team, so the Schedule offered bracket games.
-        cutoff: hasPostseason ? Math.max(0, modelRows.length - goldCutoff) : 0,
+        // Everyone below the Gold bracket, where there is one to be below (`silverBracketSize`).
+        // With no postseason the Gold bracket is empty and this one took every team, so the
+        // Schedule offered bracket games.
+        cutoff: silverBracketSize(settings, modelRows.length, goldCutoff),
         startIndex: goldCutoff,
         idPrefix: "silver-bracket",
         logs: bracketLogs,
         settings,
       }),
-    [modelRows, goldCutoff, hasPostseason, bracketLogs, settings]
+    [modelRows, goldCutoff, bracketLogs, settings]
   );
 
   const bracketSeedingLocked = useMemo(

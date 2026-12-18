@@ -7,7 +7,13 @@ import { buildBracketProjection, type BracketProjection } from "./bracket";
 import { displayName, recordText } from "./format";
 import { seasonFinalOf, type SeasonFinal } from "./seasonFinal";
 import { seasonNameStem, squadYearFromName, withFullYears } from "./seasonNames";
-import { calculateTeams, effectiveGoldCutoff, rankOptionsFromSettings, rankTeams } from "./sim";
+import {
+  calculateTeams,
+  effectiveGoldCutoff,
+  rankOptionsFromSettings,
+  rankTeams,
+  silverBracketSize,
+} from "./sim";
 import type { SeasonMeta, SeasonSnapshot } from "./storage";
 import { isFinal } from "./util";
 
@@ -84,7 +90,7 @@ export const seasonGlance = (
     over && hasCutLine
       ? buildBracketProjection({
           teams: ranked,
-          cutoff: Math.max(0, ranked.length - cutoff),
+          cutoff: silverBracketSize(settings, ranked.length, cutoff),
           startIndex: cutoff,
           idPrefix: "silver-bracket",
           logs: bracketLogs,

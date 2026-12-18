@@ -125,6 +125,23 @@ to play went to the underdog, in 123 of 266 brackets; the other 143 brackets are
 as they were, game for game. The title odds never read the drawn bracket's picks and are
 unchanged: they play the bracket out, which is where an upset's chance is counted.
 
+The Silver bracket has title odds of its own in a league with a cut. Only the Gold
+bracket was played out, so a team below the cut had a seed and a drawn bracket and no
+chance printed at anything. Each simulated season now seats the teams it left below
+the cut in the Silver bracket (`silverBracketSize`, the rule the drawn bracket and the
+season's summary use) and plays that out as it plays the Gold one, the better seed at
+home and a game with a kept score (`silver-bracket-r1-g1`) taken as it ended once the
+regular season has nothing left. The Forecast's Brackets section lists them under the
+Gold bracket's, **Silver title odds** beneath **Gold title odds**: a team's chance of
+landing below the cut and winning the Silver bracket, and of reaching its final. One
+team below the cut is no bracket and gets no odds, as the page draws none for it, and
+neither does an all-in league or one with no postseason. The Silver games draw from a
+random stream of their own, keyed to the same seed, so the Gold bracket's odds are the
+ones they were to the digit: pinned on an eight-team season before the change, with
+the cut at four and at five, half played and finished. On a twelve-team double round
+robin cut at six, 4,000 seasons took about 234 ms where they took 211 with 54 games to
+play, and 102 ms where they took 85 with none, in the worker either way.
+
 ## Playoff machine
 
 "If we beat the Bears and the Comets lose, where are we?" The Forecast tab has a

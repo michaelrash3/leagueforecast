@@ -40,7 +40,7 @@ export type BracketRequest = {
   seedText: string;
   cutoff: number;
   settings: Settings;
-  /** The Gold bracket's scores as kept, for the games already played (`simulateBracketOdds`). */
+  /** Both brackets' scores as kept, for the games already played (`simulateBracketOdds`). */
   bracketLogs?: Record<string, GameLog>;
 };
 export type WorkerRequest = OddsRequest | TrendRequest | BracketRequest | CancelRequest;
