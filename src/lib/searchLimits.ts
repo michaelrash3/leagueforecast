@@ -4,10 +4,12 @@
  * App's sections moved into run some of them too, so the limits sit here, where both can read them.
  */
 
-// Keep the synchronous exact solver capped below browser-freezing schedule sizes.
-// The solver branches exponentially over every unfinished game (including ties),
-// so larger schedules should continue showing the paused message until this
-// computation moves off the React render path.
+// The exact search runs on the thread that draws the page, so it is asked only this late. At the
+// points a league usually sets it is quick here and well beyond (`magicQuick.ts`: 0.1 ms a team
+// at fifteen games left, where it was 10.8 s). The limit stays for the leagues it is not quick
+// for: with a tie worth nothing a team level at the cut is still walked game by game, 1.3 s at
+// worst at fifteen, and points that do not add exactly (a win worth 0.3) always are, at the old
+// cost, which trebles with each game.
 export const EXACT_MAGIC_REMAINING_GAME_LIMIT = 15;
 // One-game seed swing projections are O(remaining games²) because each game
 // needs away-win and home-win season projections. On a freshly imported full

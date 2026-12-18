@@ -109,8 +109,10 @@ export function useOurTeam({
             .description
         : undefined;
     /*
-     * What it cannot do without, exact, late enough that the search is quick: on a full table with
-     * ties worth half a win, ten games left took 245 ms at worst against 1.5 s at fifteen.
+     * What it cannot do without, exact, late enough that the search is quick whatever a league's
+     * points are: one search for each side of each game left. Walked game by game, as it still is
+     * where points do not add exactly or a tie worth nothing leaves a team level at the cut, ten
+     * games left took 245 ms at worst on a full table against 1.5 s at fifteen.
      */
     const needed =
       hasCutLine && searchedCount <= NEEDS_REMAINING_GAME_LIMIT

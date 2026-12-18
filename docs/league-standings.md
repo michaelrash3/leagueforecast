@@ -373,6 +373,24 @@ settings travel in a shared link, and a parent's team is not the coach's they se
 the standings to. It is not in a backup either, for the same reason. It goes with its season,
 so a season made under a deleted one's id follows no team until one is picked there.
 
+**The magic number is worked out exactly, and quickly.** It, the elimination number and the
+needed results come from one search of every way the games left can go, asked once fifteen
+games or fewer are left (ten for the needed results). It used to walk those ways one game at a
+time, three to a game, and again for each count of wins and losses it tried: at the default
+points a team's two numbers took 0.9 s at twelve games left and 10.8 s at fifteen, on the thread
+that draws the page. It now fixes the team's own results first, as so many won and so many lost,
+which fixes its points, and then only counts how many of the others can be got to that many or
+kept short of them, trying each way only the games between two teams still in doubt
+(`magicQuick.ts`). The same answers take 0.1 ms, to the letter: 288 random leagues' answers were
+recorded from the old search and are held by `magicPinned.test.ts`, and `magicQuick.test.ts` sets
+the two searches against each other question by question. Two kinds of league still get the
+old search (`magicPlain.ts`), at the old cost. With Tie Points 0 a level finish is settled by
+losses read off the points, which depends on every result, so a team that can end level at the
+cut is walked as before (1.3 s at worst at fifteen games left, where it was 3.1 s; every other
+team in such a league is quick). And points that do not add exactly, a win worth 0.3 say, are
+always walked, since there it is the order of the additions that decides whether two teams are
+level.
+
 The move is said only where it is two points or more (`GOLD_MOVE_SHOWN`), and the trend's last two
 points are drawn paired (`buildTrendStates`): from the last one's seed, each game from a stream of
 its own keyed to the season and the game (`gameStream`), every season played, so the two runs draw
