@@ -4466,6 +4466,36 @@ describe("Setup on the cloud's board", () => {
     expect(handedOver()).toBeNull();
   });
 
+  it("makes a page by hand through the server, and draws it made at once", async () => {
+    // A league kept without GameChanger: its page is made here, by the one command, and the pages
+    // drawn have it before any publish does, so the card will not offer to make it twice.
+    onSetup();
+    pool.wants = false;
+    const server = editFunction(setupAnswers);
+    open(sourcesOf(live, { call: server.call }), { seasons: LEAGUE });
+    expect(await screen.findByText("Placeholder Waiting")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Page age"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText("Squad year"), { target: { value: "2028" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add 10U 2028" }));
+    await waitFor(() =>
+      expect(said.toasts).toContain(
+        "10U 2028 created. It joins the age tabs when the boards next update; add its games on the Games tab then."
+      )
+    );
+    expect(edited(server.sent)).toEqual([
+      {
+        command: {
+          kind: "page.add",
+          season: { ageLevel: 10, year: 2028 },
+          pageId: expect.any(String),
+        },
+        copy: MANIFEST.copy,
+      },
+    ]);
+    expect(screen.getByRole("button", { name: "Add 10U 2028" })).toBeDisabled();
+    expect(screen.getByText("10U 2028 is a page already.")).toBeTruthy();
+  });
+
   it("offers no season to put on a page while the cloud's pages cannot be read", async () => {
     // Over boards an older version published, the meta's pages are not drawn, and the pages to
     // hand are this device's own, which it no longer keeps in step: a season put on one of them

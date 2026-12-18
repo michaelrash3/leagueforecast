@@ -124,7 +124,7 @@ export const LIVE_NOTICES = {
   offline:
     "You're offline, and this page has not been read on this device yet. It appears once you're back online.",
   noPages:
-    "Team Rankings has no age groups yet. They come with the first pull, or put a League Standings season on a page in Setup.",
+    "Team Rankings has no age groups yet. They come with the first pull, or in Setup put a League Standings season on a page or make a page by hand.",
 } as const;
 
 /** What a list or card the page could not read is said as, with a button to read it again. */

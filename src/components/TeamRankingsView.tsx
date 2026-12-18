@@ -12,7 +12,11 @@ import { lastBackupTakenAt } from "../lib/lastBackup";
 import { myTeamGlance } from "../lib/myTeamGlance";
 import { movementOf } from "../lib/rankMovement";
 import { compareClubs } from "../lib/clubCompare";
-import { createAgeGroupId } from "../lib/teamRankings/seasons";
+import {
+  createAgeGroupId,
+  findAgeGroupForSeason,
+  formatAgeGroupName,
+} from "../lib/teamRankings/seasons";
 import { filedByNameOn } from "../lib/notThisTeam";
 import { scoutAsked, scoutTaken } from "../lib/scoutRequest";
 import {
@@ -666,6 +670,21 @@ export function TeamRankingsView({
       ageGroups.some((page) => page.id === group.id)
         ? `League season added to ${group.name}.`
         : `${group.name} created, with your league season on it.`,
+      { tone: "success" }
+    );
+  };
+
+  /**
+   * Makes a page by hand (`page.add`), for a league kept without GameChanger, and opens it: its
+   * games are typed or pasted on the Games tab, which is said, since Setup shows nothing more of it.
+   */
+  const addPage = (season: AgeGroupSeason) => {
+    const run = runCommand({ kind: "page.add", season, pageId: createAgeGroupId() });
+    if (!run.ok) return;
+    const group = findAgeGroupForSeason(season, [...(writtenGroups(run) ?? ageGroups)]);
+    if (group) pickPage(group.id);
+    showToast(
+      `${formatAgeGroupName(season.ageLevel, season.year)} created. Add its games on the Games tab.`,
       { tone: "success" }
     );
   };
@@ -1535,6 +1554,7 @@ export function TeamRankingsView({
               seasons={seasons}
               ageGroups={ageGroups}
               onAssignSeason={assignSeasonToAge}
+              onAddPage={addPage}
               yearOptions={yearOptions}
               teamCount={scoutTeams.length}
               gameCount={storedGameCount}

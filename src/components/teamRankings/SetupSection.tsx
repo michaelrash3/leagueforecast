@@ -28,13 +28,15 @@ import type { CommandRun } from "../../lib/live/runPoolCommand";
 import { ResetRankingsCard } from "./ResetRankingsCard";
 import { ArchiveSeasonCard, type ArchivableYear } from "./ArchiveSeasonCard";
 import { DiagnosticsCard } from "./DiagnosticsCard";
-import { AgeGroupsCard, SetupIntroCard } from "./SetupCards";
+import { AddPageCard, AgeGroupsCard, SetupIntroCard } from "./SetupCards";
 
 type SetupSectionProps = {
   seasons: SeasonMeta[];
   ageGroups: AgeGroup[];
   /** Puts a League Standings season at an age, or takes it off with `null`. */
   onAssignSeason: (seasonId: string, season: AgeGroupSeason | null) => void;
+  /** Makes a page by hand for an age in a squad year (`AddPageCard`). */
+  onAddPage: (season: AgeGroupSeason) => void;
   yearOptions: number[];
   teamCount: number;
   gameCount: number;
@@ -117,16 +119,19 @@ type SetupSectionProps = {
  * What the pool is: which pages exist, which league season sits on which, how healthy it is, and
  * the way to wipe the lot.
  *
- * The pages themselves are no longer made or edited here. GameChanger owns them — a 9U schedule
+ * The pages themselves are not edited here. GameChanger owns the ones it makes — a 9U schedule
  * lands on the 9U page whether or not anybody made it first — so a form for creating, renaming,
  * advancing and deleting them was a second owner of the same thing, and the only question it
- * really answered (which league season plays at which age) is asked once, above.
+ * really answered (which league season plays at which age) is asked once, above. Taking the whole
+ * form away left a league kept without GameChanger no way to a page at all, so the one thing it
+ * needs is back: a page made by hand, for an age in a squad year (`AddPageCard`).
  */
 export function SetupSection({
   ageless,
   seasons,
   ageGroups,
   onAssignSeason,
+  onAddPage,
   yearOptions,
   teamCount,
   gameCount,
@@ -149,6 +154,8 @@ export function SetupSection({
       />
 
       <AgeGroupsCard ageGroups={ageGroups} seasons={seasons} />
+
+      <AddPageCard ageGroups={ageGroups} yearOptions={yearOptions} onAdd={onAddPage} />
 
       <AgelessReviewCard
         ageless={ageless.list}

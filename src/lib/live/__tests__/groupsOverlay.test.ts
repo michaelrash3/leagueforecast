@@ -124,6 +124,33 @@ describe("the pages with the edits not yet published drawn over them", () => {
   });
 });
 
+describe("a page made by hand, drawn before a publish carries it", () => {
+  type Add = Extract<PoolCommand, { kind: "page.add" }>;
+  const add = (ageLevel: number, year: number, pageId = "ag_hand"): Add => ({
+    kind: "page.add",
+    season: { ageLevel, year },
+    pageId,
+  });
+
+  it("joins the pages with nothing on it, and a season put on it after lands there", () => {
+    const shown = overlayGroups(PAGES, [
+      add(9, 2028),
+      assign("s-new", { ageLevel: 9, year: 2028 }, "ag_unused"),
+    ]);
+    expect(holding(shown)).toEqual([
+      ["ag_12u_2027", "12U 2027", ["s-old"]],
+      ["ag_11u_2027", "11U 2027", []],
+      ["ag_9u_2028", "9U 2028", ["s-new"]],
+    ]);
+    expect(holding(overlayGroups(PAGES, [add(9, 2028)]))[2]).toEqual(["ag_9u_2028", "9U 2028", []]);
+  });
+
+  it("is skipped where the server refuses it: an age and year that has its page", () => {
+    expect(overlayGroups(PAGES, [add(11, 2027)])).toEqual(PAGES);
+    expect(groupsAfter(PAGES, add(11, 2027))).toBe(null);
+  });
+});
+
 describe("what the person is told", () => {
   it("names the page a season joins, the page made for it, or says it was taken off", () => {
     expect(seasonAssignedSaid(PAGES, assign("s-new", { ageLevel: 11, year: 2027 }))).toBe(
