@@ -202,6 +202,12 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
  * pool's writes counted per key, and last a team renamed onto a shared name folded into the
  * namesake on its own page, which is what passed the line by 0.2 KB. By the whole kilobyte, as
  * before, so the next small fix to the opening is not held up by bytes alone.
+ * Games to 13.5 KB on 18 Dec 2026 for the pasted schedule's asides, 12.6 KB against 11.3 KB on main
+ * (12,552 bytes): the reader of a pasted schedule (`scheduleText.ts`), which this section carries,
+ * now knows a result, a time, a field, a doubleheader mark, a record and a repeated header for what
+ * they are, where each had been read into a team's name. That is the patterns and the rules that
+ * tell them from a name, in the one module that reads the paste, so there is nothing to fetch
+ * apart. By about a kilobyte above what it measures, as the opening's line was.
  */
 const BUDGET = {
   firstDownload: 255_000,
@@ -221,7 +227,7 @@ const BUDGET = {
     "Team Rankings": 89_500,
   },
   sections: {
-    Games: 12_400,
+    Games: 13_500,
     Import: 74_500,
     Scouting: 9_000,
     Tournament: 5_200,
