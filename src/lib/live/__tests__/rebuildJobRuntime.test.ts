@@ -200,6 +200,12 @@ describe("the ranking job supervisor", () => {
     });
     expect(runtime.enqueue).toHaveBeenCalledTimes(1);
     expect(runtime.killed).toBeGreaterThan(0);
+    // The wait is said where a member's device reads it, as well as on the control document.
+    expect(runtime.values.get("live/boardsWait")).toMatchObject({
+      format: 1,
+      why: "day-cap",
+      until: "2026-10-14T04:01:00.000Z",
+    });
   });
   it("counts a real worker error and asks Cloud Run to retry from checkpoints", async () => {
     runtime.duration = 1000;

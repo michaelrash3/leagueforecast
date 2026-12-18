@@ -750,6 +750,43 @@ describe("Team Rankings on the cloud's board", () => {
     expect((await screen.findAllByText("Placeholder S-1")).length).toBeGreaterThan(0);
     expect(screen.getByText("The cloud's board, from before the latest changes")).toBeTruthy();
     first.unmount();
+    // The rebuild job has put its next run off and said until when: the label says that too.
+    const until = new Date(Date.parse(T) + 20 * 60_000).toISOString();
+    const waiting = open(
+      sourcesOf(live, {
+        seen: () => seenOf(moved),
+        reader: async () => ({
+          ...readerOf(live),
+          readBoardsWait: async () => ({ format: 1, why: "busy", until, at: T }),
+        }),
+      })
+    );
+    const time = new Date(until).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    expect(
+      await screen.findByText(
+        `The cloud's board, from before the latest changes · boards update again by ${time}`
+      )
+    ).toBeTruthy();
+    waiting.unmount();
+    // A board that is current never asks, whatever is written.
+    let asked = 0;
+    const current = open(
+      sourcesOf(live, {
+        reader: async () => ({
+          ...readerOf(live),
+          readBoardsWait: async () => {
+            asked += 1;
+            return { format: 1, why: "busy", until, at: T };
+          },
+        }),
+      })
+    );
+    expect(await screen.findByText("The cloud's board")).toBeTruthy();
+    expect(asked).toBe(0);
+    current.unmount();
     // This device's own changes, not yet in the copy.
     open(sourcesOf(live, { owed: () => ["league_forecast_scout_teams_v1"] }));
     expect(

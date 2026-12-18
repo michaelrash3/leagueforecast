@@ -188,6 +188,11 @@ export type LiveReader = {
    * where there is none (`closedLevelRecord.ts`). A reader without it has none to give.
    */
   readClosedLevel?: () => Promise<unknown>;
+  /**
+   * How long the boards wait for their next rebuild, `live/boardsWait`, as stored, or null where
+   * nothing is written (`boardsWait.ts`). A reader without it has none to give.
+   */
+  readBoardsWait?: () => Promise<unknown>;
 };
 
 /** A view to publish under `key`, which a member's device asks for by name. */

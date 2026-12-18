@@ -4,6 +4,7 @@ import process from "node:process";
 import { Worker } from "node:worker_threads";
 import { firestoreRestDocuments } from "../../src/lib/cloud/firestoreRest";
 import { todayIsoDay } from "../../src/lib/date";
+import { noteBoardsWait } from "../../src/lib/live/boardsWait";
 import { isRebuildFailure, type RebuildResult } from "../../src/lib/live/rebuild";
 import {
   deferralDetail,
@@ -125,6 +126,10 @@ if (!claimed) {
     await enqueueRebuild(await spacedTask(task, queued.getTime()));
     await control.defer(owner, queued, deferralDetail(why, queued));
     log("rebuild-deferred", { why, until: queued.toISOString() });
+    // Said where Team Rankings can read it too (`boardsWait.ts`); the deferral stands without it.
+    await noteBoardsWait(docs, why, queued, new Date()).catch((error) =>
+      log("rebuild-wait-note-error", { error: String(error) })
+    );
   };
   const settle = async (failed: boolean | null) => {
     if (!reservation) return;

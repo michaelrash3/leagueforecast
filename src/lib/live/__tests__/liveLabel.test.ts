@@ -41,6 +41,29 @@ describe("what the live board says it is", () => {
     );
   });
 
+  it("says by when the boards update again, only for a board behind the copy with a wait to come", () => {
+    const now = new Date(2027, 3, 15, 15, 0);
+    const waitUntil = new Date(2027, 3, 16, 0, 1).toISOString();
+    expect(label({ standing: "behind-copy", waitUntil, now })).toBe(
+      "The cloud's board, from before the latest changes · boards update again by 12:01 AM tomorrow"
+    );
+    // Over, or with no clock to tell by, it says nothing; nor does a board that is not behind.
+    const later = new Date(2027, 3, 16, 0, 2);
+    expect(label({ standing: "behind-copy", waitUntil, now: later })).toBe(
+      "The cloud's board, from before the latest changes"
+    );
+    expect(label({ standing: "behind-copy", waitUntil })).toBe(
+      "The cloud's board, from before the latest changes"
+    );
+    expect(label({ waitUntil, now })).toBe("The cloud's board");
+    expect(label({ standing: "owed", waitUntil, now })).toBe(
+      "The cloud's board, from before this device's changes"
+    );
+    expect(label({ check: "offline", standing: "behind-copy", waitUntil, now })).toBe(
+      "Offline · the cloud's board as last read"
+    );
+  });
+
   it("says it is still checking, or offline, ahead of everything", () => {
     expect(label({ check: "checking" })).toBe("The cloud's board · checking for a newer one…");
     expect(label({ check: "checking", standing: "owed" })).toBe(

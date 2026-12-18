@@ -853,6 +853,22 @@ day's budget is there for the run that follows. Tested on the job itself with it
 and Firestore stood in (`rebuildJobRuntime.test.ts`); a kill on Cloud Run has not been
 watched.
 
+**How long the boards wait, said on the board.** A job that defers ends with the saves
+it was carrying unpublished, and they had counted on it and queued no check of their own:
+the boards stay as they were until its next run, unless a later save's check, the
+catch-up on GitHub or the nightly publishes them first. Team Rankings said "from before
+the latest changes" and nothing of how long, since the time was only on the control
+document, which no browser reads, and in the nightly's log. The job now writes it beside
+the views as well, in `live/boardsWait` (`boardsWait.ts`: the time its next run is queued
+for, why, and when it said so), which the rules let members get as they get the meta.
+While the board on screen is behind the copy, the page reads that one document each time
+the server answers for the meta, and the label says "boards update again by 12:01 AM
+tomorrow": the time alone for one that ends today, the day for a month's. "By", since
+anything that publishes sooner ends the wait sooner, and the board is then not behind and
+the label says nothing of it. The document is never cleared: a time that has passed says
+nothing either. A deferral lifted early by a raised cap leaves its time on the label for
+the minute or two until that rebuild publishes.
+
 The Firebase workflow deploys this job before its launcher, using the existing image
 repository, project and `live-runner` account. Job-specific execution permission is granted
 to that account. After deployment, `npm run rebuild:request` uses the deployment's existing

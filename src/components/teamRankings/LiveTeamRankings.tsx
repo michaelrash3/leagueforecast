@@ -36,6 +36,7 @@ import { todayIsoDay } from "../../lib/date";
 import { BROUGHT_BACK, whereIsGcId } from "../../lib/gcIdWhereabouts";
 import { forgetLiveBoard, holdLiveBoard, type RankingsHandover } from "../../lib/live/liveBoard";
 import { editLock, myTeamShown, startedAgainNotice } from "../../lib/live/liveEdits";
+import { readBoardsWait } from "../../lib/live/boardsWait";
 import { liveLabel } from "../../lib/live/liveLabel";
 import { afterOpening, releaseOpening } from "../../lib/live/openingHold";
 import type { RankingsSection as SectionName } from "../../lib/rankingsRoute";
@@ -787,6 +788,25 @@ function LiveBoard({
     [board, openClub, selectedYear, selectedAgeGroupId, segment, cloudGroups, myTeamId]
   );
   const meta = live.meta?.meta;
+  /*
+   * How long the boards wait, where the rebuild job has put its next run off (`boardsWait.ts`):
+   * read only while the board is behind the copy, which is the one time the label says it, and
+   * again each time the server answers for the meta, since a job defers minutes after the save
+   * that left the board behind. One small document a look.
+   */
+  const [waitUntil, setWaitUntil] = useState<string | null>(null);
+  const behindCopy = live.standing === "behind-copy";
+  const heardAt = live.heardAt;
+  useEffect(() => {
+    if (!behindCopy) return;
+    let alive = true;
+    void readBoardsWait(sources ? sources.reader : liveReader).then((until) => {
+      if (alive) setWaitUntil(until);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [behindCopy, heardAt, sources]);
   const label = meta
     ? liveLabel({
         check: offline ? "offline" : board?.checked ? "checked" : "checking",
@@ -795,6 +815,8 @@ function LiveBoard({
         boardDay: meta.today,
         today,
         heardAt: live.heardAt,
+        waitUntil,
+        now: new Date(sources ? sources.now() : nowIso()),
       })
     : undefined;
   const group = ageGroups.find((one) => one.id === selectedAgeGroupId);
