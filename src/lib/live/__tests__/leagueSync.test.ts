@@ -1210,6 +1210,7 @@ describe("a write that landed unheard", () => {
  * (`leagueSyncFuzz.test.ts`). Another device is the store's own `edit`, or a second `setup`.
  */
 describe("what the review of 8af53e2 found", () => {
+  const ids = (season: { matchups: readonly Matchup[] }) => season.matchups.map((one) => one.id);
   const shared = (parts: SeasonState = PARTS) => {
     const cloud = memoryLeague();
     cloud.put(DOC_ID, docOf(parts));
@@ -1371,6 +1372,53 @@ describe("what the review of 8af53e2 found", () => {
     await settleAll([a.page]);
     expect(a.page.cloudSeason().logs).toEqual({ g2: score("6", "6") });
     expect(a.page.seasons.get().season.logs).toEqual({ g2: score("6", "6") });
+  });
+
+  it("takes in another device's reorder that landed while a game added here was being sent", async () => {
+    const cloud = shared();
+    const { sync, seasons, cloudSeason } = setup({ cloud });
+    await settled();
+    seasons.setSeason((prev) => ({
+      ...prev,
+      matchups: [...prev.matchups, game("g4", "B", "D")],
+    }));
+    cloud.interfere(() => cloud.edit(DOC_ID, [{ path: ["order"], value: ["g2", "Row 3", "g1"] }]));
+    sync.settle();
+    await settleAll([{ sync }]);
+    expect(ids(cloudSeason())).toEqual(["g2", "Row 3", "g1", "g4"]);
+    expect(ids(seasons.get().season)).toEqual(["g2", "Row 3", "g1", "g4"]);
+  });
+
+  it("keeps a reorder made after one that landed unheard, a game added elsewhere since", async () => {
+    const cloud = shared();
+    const a = setup({ cloud });
+    const b = setup({ cloud });
+    await settled();
+    const moved = (order: string[]) => (prev: SeasonState) => ({
+      ...prev,
+      matchups: order.flatMap((id) => prev.matchups.filter((one) => one.id === id)),
+    });
+    // Moved here, and the answer lost; the listener is slow to bring anything.
+    cloud.hold();
+    a.seasons.setSeason(moved(["g2", "Row 3", "g1"]));
+    cloud.loseAnswer("fails");
+    a.sync.settle();
+    await settled();
+    b.seasons.setSeason((prev) => ({
+      ...prev,
+      matchups: [...prev.matchups, game("g4", "B", "D")],
+    }));
+    b.sync.settle();
+    await settled();
+    expect(ids(b.cloudSeason())).toEqual(["g2", "Row 3", "g1", "g4"]);
+    // Moved again here; the listener ends and starts again at the version with the added game.
+    a.seasons.setSeason(moved(["Row 3", "g1", "g2"]));
+    cloud.failWatch(DOC_ID, "unavailable");
+    cloud.release();
+    await settleAll([a, b]);
+    expect(ids(b.cloudSeason())).toEqual(["Row 3", "g1", "g2", "g4"]);
+    expect(ids(a.seasons.get().season)).toEqual(["Row 3", "g1", "g2", "g4"]);
+    expect(ids(b.seasons.get().season)).toEqual(["Row 3", "g1", "g2", "g4"]);
   });
 });
 

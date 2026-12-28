@@ -1,7 +1,7 @@
 import { isEmptySeason } from "../cloud/leagueMerge";
 import type { OpenSeason, SeasonStore } from "../seasonStore";
 import type { SeasonSnapshot } from "../storage";
-import type { BaseKeeper, Landed } from "./leagueBase";
+import type { BaseKeeper, Landed, Tried } from "./leagueBase";
 import {
   createdApart,
   docToSeason,
@@ -13,6 +13,7 @@ import {
   type LeagueDocChange,
 } from "./leagueDocs";
 import {
+  asShown,
   fieldsChanged,
   guardedUndo,
   layOver,
@@ -167,7 +168,7 @@ type Watch = {
    * The writes this device sent past the base and has not heard the end of, each with the number
    * it would have landed as. Several may share a number, of which one landed at most.
    */
-  tried: Landed[];
+  tried: Tried[];
   /** An arrival waiting for the page to let go of a field, and its write number. */
   held: { season: SeasonSnapshot; rev: number } | null;
   /** The season on screen, as it reads back, as it last was while this season was open. */
@@ -313,12 +314,12 @@ export const startLeagueSync = ({
       return changes.length === 0 ? watch.base : withChanges(watch.base, changes);
     }
     const writes = [
-      ...tried.map((one) => ({ ...one, sure: false })),
-      ...landed.map((one) => ({ ...one, sure: true })),
+      ...tried.map((one) => ({ ...one, own: one.own ?? one.changes, sure: false })),
+      ...landed.map((one) => ({ ...one, own: one.changes, sure: true })),
     ].sort((a, b) => a.rev - b.rev);
     return writes.reduce(
       (season, one) =>
-        one.sure ? withChanges(season, one.changes) : withHeld(season, one.changes, theirs, local),
+        one.sure ? withChanges(season, one.changes) : withHeld(season, one.own, theirs, local),
       watch.base
     );
   };
@@ -341,7 +342,7 @@ export const startLeagueSync = ({
     const landed = at.find((one) => holdsWrite(heardAs, one.changes));
     // In order of number, as `effective` lays them: one tried may be settled after a later landed.
     if (landed)
-      watch.landed = [...watch.landed, { rev, changes: landed.changes }].sort(
+      watch.landed = [...watch.landed, { rev, changes: landed.own ?? landed.changes }].sort(
         (a, b) => a.rev - b.rev
       );
     return true;
@@ -566,11 +567,15 @@ export const startLeagueSync = ({
         const merged = layOver(mergeBase, local, theirs);
         const changes = writesFor(theirs, read.rev, merged, savedAt, read.schema);
         if (changes.length === 0) return { write: null, result: { kind: "none" } };
+        const own = asShown(changes, local);
         if (noted) {
-          watch.tried = [...watch.tried, { rev: read.rev + 1, changes }];
+          watch.tried = [
+            ...watch.tried,
+            { rev: read.rev + 1, changes, ...(own === changes ? {} : { own }) },
+          ];
           keepBase(watch);
         }
-        return { write: { changes }, result: { kind: "sent", rev: read.rev + 1, changes } };
+        return { write: { changes }, result: { kind: "sent", rev: read.rev + 1, changes: own } };
       });
       watch.failures = 0;
       if (outcome.kind === "made") {

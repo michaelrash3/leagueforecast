@@ -26,6 +26,9 @@ import {
  * another that never touched it.
  */
 
+/** The fields that hold a whole list's order, each written whole. */
+const ORDERS = new Set(["order", "teamOrder"]);
+
 /** The fields every write sets beside what it changes: when, as which write, at which layout. */
 const STAMPS = new Set(["updatedAt", "rev", "schema"]);
 
@@ -147,6 +150,51 @@ export const withChanges = (
 };
 
 /**
+ * `changes`, a write planned from the season on screen, `local`, as this device counts it among
+ * what it knows the document holds: with the orders of the teams and the games as the screen had
+ * them. The same list where the write carried neither.
+ *
+ * An order is written whole, and the one written is the merged one: the screen's with whatever
+ * another device moved or added that the screen had not yet taken in. Counted as written, that
+ * order read against the screen's as one the screen had moved since, and the next write put the
+ * screen's back: a game added here, sent in the moment another device's reorder landed, undid the
+ * reorder on every device. Counted as the screen had it, the document's order is the other
+ * device's change, and is taken in.
+ */
+export const asShown = (changes: LeagueDocChange[], local: SeasonSnapshot): LeagueDocChange[] => {
+  if (!changes.some((change) => ORDERS.has(change.path[0] ?? ""))) return changes;
+  const shown = seasonToDoc(unsaved(local));
+  return changes.map((change) =>
+    change.path[0] === "order"
+      ? { path: change.path, value: shown.order }
+      : change.path[0] === "teamOrder"
+        ? { path: change.path, value: shown.teamOrder }
+        : change
+  );
+};
+
+/** Whether the records two lists share are in two orders. */
+const reordered = (a: readonly { id: string }[], b: readonly { id: string }[]): boolean => {
+  const shared = (list: readonly { id: string }[], other: readonly { id: string }[]) => {
+    const ids = new Set(other.map((one) => one.id));
+    return list.flatMap((one) => (ids.has(one.id) ? [one.id] : [])).join("\n");
+  };
+  return shared(a, b) !== shared(b, a);
+};
+
+/**
+ * The document fields that differ between two seasons, an order counted only where the records
+ * both hold are in two orders: one that gained or lost a record is as it was left, as the merge
+ * reads it (`mergedOrder`).
+ */
+const fieldsMoved = (from: SeasonSnapshot, to: SeasonSnapshot): string[] =>
+  fieldsChanged(from, to).filter(
+    (path) =>
+      !ORDERS.has(path) ||
+      (path === "order" ? reordered(from.matchups, to.matchups) : reordered(from.teams, to.teams))
+  );
+
+/**
  * `known` with those of `changes` this device takes for landed, read off a version of the document
  * past the number they would have landed as, `remote`, and the season on screen, `local`: what
  * this device knew of the document, with as much of a write of its own as it may still call its
@@ -165,6 +213,9 @@ export const withChanges = (
  *   another device's change, or this device's still to send, as it would be had the write never
  *   been tried.
  *
+ * An order is as the write left it where the records both hold are in the write's order
+ * (`fieldsMoved`): a game another device added since is no reorder.
+ *
  * What the presumption costs: a write that lost the race for its number, and was never read
  * against the version of that number (`settleTried`), is taken for one that landed and was
  * replaced, and what it carried is dropped from the screen. Nothing in the document tells the two
@@ -180,8 +231,8 @@ export const withHeld = (
   const would = withChanges(known, changes);
   const moved = changesBetween(known, would);
   if (moved.length === 0) return known;
-  const elsewhere = new Set(fieldsChanged(would, remote));
-  const here = new Set(fieldsChanged(would, local));
+  const elsewhere = new Set(fieldsMoved(would, remote));
+  const here = new Set(fieldsMoved(would, local));
   const held = moved.filter((change) => {
     const path = change.path.join("/");
     return !elsewhere.has(path) || !here.has(path);
