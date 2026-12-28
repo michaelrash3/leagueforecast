@@ -46,6 +46,12 @@ type RankingsSectionProps = {
    * start ranking teams" is the wrong reason: the games exist, they are in the other half.
    */
   segment: { name: string; played: number; otherName: string; otherPlayed: number } | null;
+  /**
+   * How many of the page's games carry a score on a day still to come (`scoredAhead`). They count
+   * for nothing, so a page holding only those is an empty board, and "add a game" over a full
+   * schedule is no reason: it is most often a League Standings season on the page of another year.
+   */
+  scoredAhead?: number;
   rankings: ScoutRankingRow[];
   rankingsStale: boolean;
   /**
@@ -153,6 +159,7 @@ export function RankingsSection({
   hasAgeGroups,
   unrankedLevelNote,
   segment,
+  scoredAhead = 0,
   rankings,
   rankingsStale,
   myTeamSettled = !rankingsStale,
@@ -284,7 +291,9 @@ export function RankingsSection({
                   ? "Ranking the teams…"
                   : segment && segment.played === 0 && segment.otherPlayed > 0
                     ? `Nothing has been played in ${segment.name} yet. ${segment.otherName} has ${segment.otherPlayed.toLocaleString()} game${segment.otherPlayed === 1 ? "" : "s"} — the two halves are ranked separately, so this board fills up when the season reaches it.`
-                    : "Add a game in Games to start ranking teams for this age group."}
+                    : scoredAhead > 0
+                      ? `${scoredAhead.toLocaleString()} ${scoredAhead === 1 ? "game on this page has a score but is" : "games on this page have scores but are"} dated after today, and a game counts from the day it is played. A League Standings season's dates carry no year and are read in this page's, so a season already played belongs on the page of the year it was played in.`
+                      : "Add a game in Games to start ranking teams for this age group."}
           </p>
         </div>
       ) : (

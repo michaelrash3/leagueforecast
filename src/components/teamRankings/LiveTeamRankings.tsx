@@ -1124,6 +1124,7 @@ function LiveBoard({
                     otherPlayed: counts[segment === "fall" ? "spring" : "fall"],
                   }
             }
+            scoredAhead={live.meta?.pages.ahead?.[selectedAgeGroupId] ?? 0}
             rankings={rows}
             rankingsStale={false}
             // And its card read, or found not to be had: the look is read by its ids.

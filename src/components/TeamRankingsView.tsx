@@ -53,7 +53,7 @@ import {
 import type { GcImportState, PoolTidy } from "../lib/gameChangerImport";
 import { remainingIds } from "../lib/gameChangerPull";
 import { deriveAllKnown, gamesOnPages, leagueTeamIdsOn } from "../lib/live/allKnown";
-import { countedByHalf, segmentWorthShowing } from "../lib/teamRankings/halves";
+import { countedByHalf, scoredAhead, segmentWorthShowing } from "../lib/teamRankings/halves";
 import {
   placesOf,
   unknownStateCountOf,
@@ -777,6 +777,12 @@ export function TeamRankingsView({
     [poolGames, ageGroups, selectedAgeGroupId, today]
   );
 
+  /** The page's games scored on a day still to come, for an empty board to say so. */
+  const gamesScoredAhead = useMemo(
+    () => scoredAhead(poolGames, selectedAgeGroupId, today),
+    [poolGames, selectedAgeGroupId, today]
+  );
+
   /**
    * Which half of the year the boards are for.
    *
@@ -1355,6 +1361,7 @@ export function TeamRankingsView({
                       otherPlayed: segmentGames[selectedSegment === "fall" ? "spring" : "fall"],
                     }
               }
+              scoredAhead={gamesScoredAhead}
               rankings={rankings}
               rankingsStale={rankingsStale}
               {...(rankingsStale && standIn === "live"

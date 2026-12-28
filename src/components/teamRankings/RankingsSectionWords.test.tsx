@@ -34,7 +34,13 @@ const row = (at: number, over: Partial<ScoutRankingRow> = {}): ScoutRankingRow =
 
 const section = (
   rankings: ScoutRankingRow[],
-  { showAll = false, visible = rankings, stateFilter = "", unknownStateCount = 0 } = {}
+  {
+    showAll = false,
+    visible = rankings,
+    stateFilter = "",
+    unknownStateCount = 0,
+    scoredAhead = 0,
+  } = {}
 ) =>
   render(
     <RankingsSection
@@ -44,6 +50,7 @@ const section = (
       hasAgeGroups
       unrankedLevelNote={null}
       segment={null}
+      scoredAhead={scoredAhead}
       rankings={rankings}
       rankingsStale={false}
       nationalTop={rankings.slice(0, 25)}
@@ -130,5 +137,30 @@ describe("the board's counts", () => {
     expect(screen.queryByRole("button", { name: "Hide the full table" })).toBeNull();
     expect(screen.queryByText("No teams yet for this age group.")).toBeNull();
     expect(screen.getByText(/Add a game in Games to start ranking teams/)).toBeInTheDocument();
+  });
+});
+
+describe("an empty board", () => {
+  const ADD = "Add a game in Games to start ranking teams for this age group.";
+
+  it("asks for a game where the page has none", () => {
+    section([]);
+    expect(screen.getByText(ADD)).toBeInTheDocument();
+  });
+
+  it("says its games are dated after today where they are, in place of asking for one", () => {
+    // A played League Standings season on next year's page: eighteen finals, none counted.
+    section([], { scoredAhead: 18 });
+    expect(screen.queryByText(ADD)).toBeNull();
+    expect(
+      screen.getByText(/^18 games on this page have scores but are dated after today/)
+    ).toHaveTextContent("belongs on the page of the year it was played in");
+  });
+
+  it("says one game as one", () => {
+    section([], { scoredAhead: 1 });
+    expect(
+      screen.getByText(/^1 game on this page has a score but is dated after today/)
+    ).toBeInTheDocument();
   });
 });

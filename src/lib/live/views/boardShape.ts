@@ -406,6 +406,12 @@ export type LivePages = {
   pulledAt?: string;
   halves: Record<string, Record<SeasonSegment, number>>;
   /**
+   * How many games each page holds with a score on a day still to come (`scoredAhead`), for the
+   * pages that have any; left out where none has. What an empty board says in place of "add a
+   * game". A meta published before this build carries none, and reads as no page having any.
+   */
+  ahead?: Record<string, number>;
+  /**
    * Each page's League Standings seasons and their clubs (`deriveAllKnown`'s `leagueClubs` and
    * `leagueHalves`): what a board's places of those clubs are written under for League Standings'
    * "Our team" card (`leagueClubRanksFrom`), as the device's own board writes them.
@@ -436,6 +442,15 @@ export const coerceLivePages = (raw: unknown): LivePages | null => {
     if (!isRecord(counts) || !isCount(counts.fall) || !isCount(counts.spring)) return null;
     halves[pageId] = { fall: counts.fall, spring: counts.spring };
   }
+  let ahead: Record<string, number> | undefined;
+  if (raw.ahead !== undefined) {
+    if (!isRecord(raw.ahead)) return null;
+    ahead = {};
+    for (const [pageId, count] of Object.entries(raw.ahead)) {
+      if (!isCount(count)) return null;
+      ahead[pageId] = count;
+    }
+  }
   if (raw.groups !== undefined && !Array.isArray(raw.groups)) return null;
   let league: LeagueOnPage[] | undefined;
   if (raw.league !== undefined) {
@@ -450,6 +465,7 @@ export const coerceLivePages = (raw: unknown): LivePages | null => {
   return {
     ...(pulledAt === undefined ? {} : { pulledAt }),
     halves,
+    ...(ahead === undefined ? {} : { ahead }),
     ...(league === undefined ? {} : { league }),
     ...(raw.groups === undefined ? {} : { groups: raw.groups as unknown[] }),
   };

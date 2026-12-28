@@ -792,7 +792,16 @@ describe("the boards a server builds", BUILDS_EVERY_BOARD, () => {
     const built = (seasons: PageFacts["seasons"]): BoardsBuilt => ({
       boards: [],
       facts: new Map([
-        ["p", { halves: { fall: 0, spring: 0 }, league: new Set(), places: new Map(), seasons }],
+        [
+          "p",
+          {
+            halves: { fall: 0, spring: 0 },
+            ahead: 0,
+            league: new Set(),
+            places: new Map(),
+            seasons,
+          },
+        ],
       ]),
       known: new Map(),
     });

@@ -662,6 +662,33 @@ describe("Team Rankings on the cloud's board", () => {
     expect(screen.queryByText("Placeholder S-1")).toBeNull();
   });
 
+  it("says an empty board's games are dated after today, where the meta says the page has some", async () => {
+    // A played League Standings season on next year's page: finals on the page, none counted.
+    const empty = { rows: [] };
+    const boards = ["spring", "fall", "year"].map((half) => ({
+      key: `board:2027:${PAGE}:${half}`,
+      value: empty,
+    }));
+    live = memoryLive();
+    await publish(live, boards, {
+      halves: { [PAGE]: { fall: 0, spring: 0 } },
+      ahead: { [PAGE]: 18 },
+    });
+    open(sourcesOf(live));
+    expect(
+      await screen.findByText(/^18 games on this page have scores but are dated after today/)
+    ).toBeInTheDocument();
+    cleanup();
+
+    // And a page with none is asked for a game, as it was.
+    live = memoryLive();
+    await publish(live, boards, { halves: { [PAGE]: { fall: 0, spring: 0 } } });
+    open(sourcesOf(live));
+    expect(
+      await screen.findByText(/^Add a game in Games to start ranking teams/)
+    ).toBeInTheDocument();
+  });
+
   it("says a page's board is not published yet, stays, and draws it once it is", async () => {
     window.history.replaceState(null, "", "/?view=rankings&age=11&year=2027");
     open(sourcesOf(live));
