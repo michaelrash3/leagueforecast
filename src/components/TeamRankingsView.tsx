@@ -330,6 +330,7 @@ export function TeamRankingsView({
     routeSegment,
     calendarSegment,
     openPage,
+    openMadePage,
     openSection,
     openSegment,
     openYear,
@@ -663,7 +664,7 @@ export function TeamRankingsView({
       showToast("League season taken off Team Rankings.");
       return;
     }
-    pickPage(group.id);
+    openMadePage(group);
     // Made by this, where no page had its id before: a page is made under its age and year's id
     // (`newPageId`), which is not the one the command carried.
     showToast(
@@ -682,7 +683,7 @@ export function TeamRankingsView({
     const run = runCommand({ kind: "page.add", season, pageId: createAgeGroupId() });
     if (!run.ok) return;
     const group = findAgeGroupForSeason(season, [...(writtenGroups(run) ?? ageGroups)]);
-    if (group) pickPage(group.id);
+    if (group) openMadePage(group);
     showToast(
       `${formatAgeGroupName(season.ageLevel, season.year)} created. Add its games on the Games tab.`,
       { tone: "success" }
