@@ -53,7 +53,12 @@ export function useSharedSnapshot({
   sharedUiState,
   showToast,
 }: SharedSnapshotInputs) {
-  const sharedHandledRef = useRef(false);
+  /*
+   * The link last asked about, by the season read from it: a new one each time a link is read, so
+   * a second link followed in the same visit is asked about as the first was. This was a flag set
+   * once and never put back, and the second link of a visit sat in the address unasked.
+   */
+  const askedAboutRef = useRef<SharedSnapshot | null>(null);
   /*
    * The Undo on the toast below is pressed long after this effect has run, so it has to call
    * whatever `restoreUndo` is at that moment rather than the one that existed when the snapshot
@@ -69,8 +74,8 @@ export function useSharedSnapshot({
   useEffect(() => {
     // Asked once the season may be written: League kept live opens read-only until the cloud's
     // version is in, and a link loaded then would be refused, and lost.
-    if (!sharedSnapshot || sharedHandledRef.current || !leagueEditable) return;
-    sharedHandledRef.current = true;
+    if (!sharedSnapshot || askedAboutRef.current === sharedSnapshot || !leagueEditable) return;
+    askedAboutRef.current = sharedSnapshot;
     /*
      * What loading it costs is said only where it costs something. A parent sent a link opens it
      * in a browser with no season in it, and was asked "Replace your current local data?" all the
@@ -90,7 +95,7 @@ export function useSharedSnapshot({
       if (why) {
         // Gone read-only while the question was up: the link is kept, and asked about again
         // once the season may be written.
-        sharedHandledRef.current = false;
+        if (askedAboutRef.current === sharedSnapshot) askedAboutRef.current = null;
         showToast(why, { tone: "error" });
         return;
       }
@@ -114,7 +119,7 @@ export function useSharedSnapshot({
     });
     /*
      * The callbacks are stable, so listing them changes nothing about when this runs — and
-     * `sharedHandledRef` makes a second run a no-op regardless. The point of listing them is that
+     * `askedAboutRef` makes a second run for the same link a no-op regardless. The point of listing them is that
      * the next person to add a closure here gets told, rather than inheriting a comment that was
      * true when it was written. `leagueEditable` is the one that does change it: the question is
      * put once the season may be written.
