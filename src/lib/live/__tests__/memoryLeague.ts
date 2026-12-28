@@ -29,6 +29,9 @@ export const memoryLeague = () => {
   let failure: string | null = null;
   let lost: "fails" | "runs again" | null = null;
   let holding: (() => void)[] | null = null;
+  // The writes of transactions that landed, by the object the plan handed over: what a test may
+  // know and no device can, whether a write it never heard the end of reached the document.
+  const landed = new WeakSet<object>();
   const counts = { transactions: 0, writes: 0, runs: 0 };
 
   const remoteOf = (docId: string): LeagueRemote => {
@@ -96,7 +99,10 @@ export const memoryLeague = () => {
         interference = null;
         meddle?.();
         if ((versions.get(docId) ?? 0) !== version) continue;
-        if (write) commit(docId, write);
+        if (write) {
+          commit(docId, write);
+          landed.add(write);
+        }
         if (write && lost) {
           const then = lost;
           lost = null;
@@ -153,6 +159,8 @@ export const memoryLeague = () => {
         queueMicrotask(() => heard.error(Object.assign(new Error(code), { code })))
       );
     },
+    /** Whether `write`, as a transaction's plan returned it, reached the document. */
+    landed: (write: LeagueWrite): boolean => landed.has(write),
     /** How many listeners a season has. */
     listeners: (docId: string) => watchers.get(docId)?.size ?? 0,
     /** Another device deletes the season. */
