@@ -192,13 +192,20 @@ export const withHeld = (
 
 /**
  * Whether `remote`, the version of the document at exactly the number `changes` would have landed
- * as, is that write: it holds every field as the write left it. One write lands at each number, so
- * this is sure where `withHeld` presumes.
+ * as, is that write: it holds every field as the write left it, and was saved at the moment the
+ * write says it was. One write lands at each number, so this is sure where `withHeld` presumes.
+ * The moment tells this device's write from another device's that left the same fields the same:
+ * two clears of one score, of which only one landed.
  */
 export const holdsWrite = (
   remote: SeasonSnapshot,
   changes: readonly LeagueDocChange[]
 ): boolean => {
+  const stamped = changes.some(
+    (change) =>
+      change.path[0] === "updatedAt" && "value" in change && change.value === remote.updatedAt
+  );
+  if (!stamped) return false;
   // Field by field of the document itself, not as a season read back: read back, a score the
   // write set for a game the version does not hold is dropped, and would count as held.
   const doc = seasonToDoc(unsaved(remote));

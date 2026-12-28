@@ -1314,6 +1314,24 @@ describe("what the review of 8af53e2 found", () => {
     expect(seasons.get().season.logs).toEqual(ended);
   });
 
+  it("leaves another device's clear alone when a clear here lost to it and was undone", async () => {
+    const parts = { ...PARTS, logs: { g1: score("4", "1") } };
+    const cloud = shared(parts);
+    const { setLogs, sync, seasons, cloudSeason } = setup({ cloud, parts });
+    await settled();
+    seasons.setSeason((prev) => ({ ...prev, logs: {} }));
+    // The other device's clear takes the number this one's was sent for, and the person here
+    // undoes theirs before they have seen it: the undo answers a clear that never was.
+    cloud.interfere(() => {
+      cloud.edit(DOC_ID, [{ path: ["logs", "g1"], remove: true }]);
+      setLogs({ g1: score("4", "1") });
+    });
+    sync.settle();
+    await settleAll([{ sync }]);
+    expect(cloudSeason().logs).toEqual({});
+    expect(seasons.get().season.logs).toEqual({});
+  });
+
   it("sends a score whose write lost the race for its number, the version of that number heard", async () => {
     const cloud = shared();
     const { setLogs, sync, seasons, cloudSeason } = setup({ cloud });
