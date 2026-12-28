@@ -44,7 +44,8 @@ import type { LeagueRemote, LeagueStore } from "./leagueStore";
  *   same merge (`leagueLive.ts`). One that would change the screen while a field is being typed in
  *   waits until the page lets go of it, so nothing changes under the cursor, and until no write is
  *   out (`takeHeld`); one that changes nothing on screen, such as this device's own write coming
- *   back, is taken in at once.
+ *   back, is taken in at once; one older than a version this device has written past is not taken
+ *   in at all (`reached`).
  * - **What changed here** is the season on screen, as it reads back (`readBack`), against what this
  *   device knows the document holds: the version it last took in (the base), with its own writes
  *   that have landed since (`Landed`). An arrival is placed by its write number: one at or before
@@ -348,6 +349,24 @@ export const startLeagueSync = ({
     return true;
   };
 
+  /**
+   * The highest number this device knows the document to have reached: the base's, a landed
+   * write's, or the one a tried write was planned on. A version below it is one the listener is
+   * late with, and a later one is on its way.
+   *
+   * Such a version is not laid over the screen. What this device wrote past it was planned on a
+   * later version, and what was changed on screen after that write is later still, but against a
+   * late version both read as changes made beside it: a score set here over another device's, then
+   * cleared, met that device's version late as a clear beside an edit, which the edit wins, and
+   * the replaced score came back for good.
+   */
+  const reached = (watch: Watch): number =>
+    Math.max(
+      watch.baseRev,
+      ...watch.landed.map((one) => one.rev),
+      ...watch.tried.map((one) => one.rev - 1)
+    );
+
   /** Whether storage's League was replaced whole since `watch` began (`replaced`). */
   const stale = (watch: Watch): boolean => replaced() !== watch.replaced;
 
@@ -469,7 +488,7 @@ export const startLeagueSync = ({
     tell(watch, { kind: "live" });
     // Nothing past what this device already holds (a version it took in, or one it made), but
     // word from the cloud all the same: what is still owed here goes now, not at the next retry.
-    if (read.rev <= watch.baseRev) {
+    if (read.rev <= watch.baseRev || read.rev < reached(watch)) {
       const known = effective(watch);
       if (known && !sameSeason(watch.local, known)) schedule(watch);
       return;
@@ -505,8 +524,9 @@ export const startLeagueSync = ({
     const held = watch.held;
     if (!held || watch.flushing || editing()) return;
     watch.held = null;
-    // Taken in already, or passed by a later version taken in: nothing more to lay over.
-    if (held.rev > watch.baseRev) takeIn(watch, held.season, held.rev);
+    // Taken in already, or passed by a later version taken in or written: nothing more to lay over.
+    if (held.rev > watch.baseRev && held.rev >= reached(watch))
+      takeIn(watch, held.season, held.rev);
   };
 
   const settleWatch = (watch: Watch) => {

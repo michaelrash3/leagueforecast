@@ -1420,6 +1420,29 @@ describe("what the review of 8af53e2 found", () => {
     expect(ids(a.seasons.get().season)).toEqual(["Row 3", "g1", "g2", "g4"]);
     expect(ids(b.seasons.get().season)).toEqual(["Row 3", "g1", "g2", "g4"]);
   });
+
+  it("lays no version older than its own write over what was changed here since", async () => {
+    const parts = { ...PARTS, logs: { g1: score("1", "3") } };
+    const cloud = shared(parts);
+    const { setLogs, sync, seasons, cloudSeason } = setup({ cloud, parts });
+    await settled();
+    // Another device's correction, which this device's listener is slow to bring.
+    cloud.hold();
+    cloud.edit(DOC_ID, [{ path: ["logs", "g1"], value: score("1", "9") }]);
+    // Corrected here too: the write reads the other device's 1-9 and lands over it.
+    setLogs({ g1: score("2", "2") });
+    sync.settle();
+    await settled();
+    expect(cloudSeason().logs).toEqual({ g1: score("2", "2") });
+    // Then cleared here, and only now does the listener bring the 1-9.
+    seasons.setSeason((prev) => ({ ...prev, logs: {} }));
+    cloud.release();
+    await settled();
+    expect(seasons.get().season.logs).toEqual({});
+    await settleAll([{ sync }]);
+    expect(cloudSeason().logs).toEqual({});
+    expect(seasons.get().season.logs).toEqual({});
+  });
 });
 
 /*
