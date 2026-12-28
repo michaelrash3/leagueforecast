@@ -20,6 +20,7 @@ import {
   STARTED_AGAIN_WAITING,
 } from "../../lib/live/liveEdits";
 import { STARTED_AGAIN } from "./LiveStartAgainCard";
+import { BOARDS_WAIT_AFTER_MS, boardsWaitWords } from "../../lib/live/boardsWait";
 import { liveLabel } from "../../lib/live/liveLabel";
 import { openViewCache, type ViewCache, type ViewCacheIo } from "../../lib/live/viewCache";
 import {
@@ -662,6 +663,33 @@ describe("Team Rankings on the cloud's board", () => {
     expect(screen.queryByText("Placeholder S-1")).toBeNull();
   });
 
+  it("says an empty board's games are dated after today, where the meta says the page has some", async () => {
+    // A played League Standings season on next year's page: finals on the page, none counted.
+    const empty = { rows: [] };
+    const boards = ["spring", "fall", "year"].map((half) => ({
+      key: `board:2027:${PAGE}:${half}`,
+      value: empty,
+    }));
+    live = memoryLive();
+    await publish(live, boards, {
+      halves: { [PAGE]: { fall: 0, spring: 0 } },
+      ahead: { [PAGE]: 18 },
+    });
+    open(sourcesOf(live));
+    expect(
+      await screen.findByText(/^18 games on this page have scores but are dated after today/)
+    ).toBeInTheDocument();
+    cleanup();
+
+    // And a page with none is asked for a game, as it was.
+    live = memoryLive();
+    await publish(live, boards, { halves: { [PAGE]: { fall: 0, spring: 0 } } });
+    open(sourcesOf(live));
+    expect(
+      await screen.findByText(/^Add a game in Games to start ranking teams/)
+    ).toBeInTheDocument();
+  });
+
   it("says a page's board is not published yet, stays, and draws it once it is", async () => {
     window.history.replaceState(null, "", "/?view=rankings&age=11&year=2027");
     open(sourcesOf(live));
@@ -767,7 +795,7 @@ describe("Team Rankings on the cloud's board", () => {
     });
     expect(
       await screen.findByText(
-        `The cloud's board, from before the latest changes · boards update again by ${time}`
+        `The cloud's board, from before the latest changes · next rebuild queued for ${time}`
       )
     ).toBeTruthy();
     waiting.unmount();
@@ -795,6 +823,116 @@ describe("Team Rankings on the cloud's board", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
     expect(handedOver()).toBeNull();
     expect(pool.prepared).toBe(0);
+  });
+
+  /*
+   * A page left open on a board behind the copy (`useBoardsWait`). The job says it waits minutes
+   * after the save and writes nothing the page watches, so these turn the page's own clock: its
+   * timers as well as its dates, which the other tests leave real. The page's reads still settle
+   * on the real clock, which is kept for waiting on them: the library's own waiting ends on a
+   * timer of the page's clock, which would not run.
+   */
+  const BEHIND = "The cloud's board, from before the latest changes";
+  const waitSaid = (until: string) => `${BEHIND} · ${boardsWaitWords(until, new Date())}`;
+  const turn = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const openBehind = (until: string | null = null) => {
+    const real = setTimeout;
+    const settled = () => act(() => new Promise<void>((resolve) => void real(resolve, 20)));
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date(T));
+    const moved = { ...MANIFEST, parts: [part(LEAGUE_PART, h(9)), MANIFEST.parts[1]!] };
+    // What the job has written, and how often the page has asked for it.
+    const wait: { until: string | null; asked: number } = { until, asked: 0 };
+    const page = open(
+      sourcesOf(live, {
+        seen: () => seenOf(moved),
+        now: () => new Date().toISOString(),
+        reader: async () => ({
+          ...readerOf(live),
+          readBoardsWait: async () => {
+            wait.asked += 1;
+            return wait.until === null
+              ? null
+              : { format: 1, why: "day-cap", until: wait.until, at: T };
+          },
+        }),
+      })
+    );
+    /** The label once it says `text`, and the reads behind it done. */
+    const says = async (text: string) => {
+      for (let tries = 0; tries < 200 && !screen.queryByText(text); tries += 1) await settled();
+      await settled();
+      return screen.getByText(text);
+    };
+    return { wait, page, says };
+  };
+
+  it("asks how long the boards wait once a job the save started has had time to say", async () => {
+    const { wait, says } = openBehind();
+    await says(BEHIND);
+    const asked = wait.asked;
+    expect(asked).toBeGreaterThan(0);
+    // The job defers, and the meta is as it was: nothing is heard, and nothing asked until then.
+    wait.until = new Date(Date.parse(T) + 20 * 60_000).toISOString();
+    await turn(BOARDS_WAIT_AFTER_MS - 1000);
+    expect(wait.asked).toBe(asked);
+    expect(screen.getByText(BEHIND)).toBeTruthy();
+    await turn(1000);
+    await says(waitSaid(wait.until));
+    expect(wait.asked).toBe(asked + 1);
+  });
+
+  it("stops saying a wait as its time passes, and asks once more for the run that was queued", async () => {
+    const until = new Date(Date.parse(T) + 20 * 60_000).toISOString();
+    const { wait, says } = openBehind(until);
+    await says(waitSaid(until));
+    const asked = wait.asked;
+    await turn(20 * 60_000 - 1000);
+    expect(screen.getByText(waitSaid(until))).toBeTruthy();
+    // The time passes with nothing heard and nothing pressed: the label says it no longer.
+    await turn(1000);
+    expect(screen.getByText(BEHIND)).toBeTruthy();
+    expect(wait.asked).toBe(asked);
+    // The run queued for then puts itself off to New York's midnight, and that takes its place.
+    wait.until = "2027-04-16T04:01:00.000Z";
+    await turn(BOARDS_WAIT_AFTER_MS);
+    await says(waitSaid(wait.until));
+    expect(wait.asked).toBe(asked + 1);
+    // Nothing is asked on a timer between: the next is at that time's passing.
+    await turn(60 * 60_000);
+    expect(wait.asked).toBe(asked + 1);
+    expect(screen.getByText(waitSaid(wait.until))).toBeTruthy();
+  });
+
+  it("asks when the page is looked at again, not while it is hidden, and leaves nothing running", async () => {
+    const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const added = vi.spyOn(document, "addEventListener");
+    const removed = vi.spyOn(document, "removeEventListener");
+    const looks = (calls: unknown[][]) =>
+      calls.filter(([kind]) => kind === "visibilitychange").map(([, listener]) => listener);
+    try {
+      const { wait, page, says } = openBehind();
+      await says(BEHIND);
+      const asked = wait.asked;
+      wait.until = new Date(Date.parse(T) + 20 * 60_000).toISOString();
+      await turn(BOARDS_WAIT_AFTER_MS);
+      expect(wait.asked).toBe(asked);
+      seen.mockReturnValue("visible");
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      await says(waitSaid(wait.until));
+      expect(wait.asked).toBe(asked + 1);
+      // Put away, the page keeps no timer and no listener of its own.
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      page.unmount();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(looks(added.mock.calls).length).toBeGreaterThan(0);
+      for (const listener of looks(added.mock.calls))
+        expect(looks(removed.mock.calls)).toContain(listener);
+    } finally {
+      seen.mockRestore();
+      added.mockRestore();
+      removed.mockRestore();
+    }
   });
 
   it("says a club with no card could not be read, and opens nothing on this device", async () => {

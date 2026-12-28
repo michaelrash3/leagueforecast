@@ -72,6 +72,9 @@ const listen = (): void => {
 /**
  * Called as a sheet is opened from the page: adds the entry Back closes the sheet by, under `href`
  * where the sheet has an address of its own and the page's otherwise.
+ *
+ * On a sheet's entry already, with no sheet drawn (a page loaded again on a team's panel after the
+ * season lost the team), none is added: the entry is this sheet's from here, and takes its address.
  */
 export const markClubSheet = (href?: string): void => {
   if (typeof window === "undefined") return;
@@ -80,6 +83,7 @@ export const markClubSheet = (href?: string): void => {
     markAfterPop = true;
     hrefAfterPop = href;
   } else if (!marked()) mark(href);
+  else if (href) window.history.replaceState(window.history.state, "", href);
 };
 
 /**
@@ -88,6 +92,11 @@ export const markClubSheet = (href?: string): void => {
  *
  * A sheet opened and shut again while the last one's entry is still being taken back is owed no
  * entry: it was given one when that landed, over a page with no sheet on it.
+ *
+ * The entry is stepped back off, not removed: it stays ahead, and Forward lands on it. So it is
+ * left without its mark, an entry like any other. With the mark kept, a team opened there was taken
+ * to have its entry and its address was never written, and a page shutting whatever sheet is open,
+ * with none open, stepped back a second time.
  */
 export const leftClubSheet = (): void => {
   if (typeof window === "undefined") return;
@@ -95,6 +104,8 @@ export const leftClubSheet = (): void => {
   if (popping || !marked()) return;
   listen();
   popping = true;
+  const kept = window.history.state as Record<string, unknown>;
+  window.history.replaceState({ ...kept, [CLUB_SHEET_MARK]: false }, "");
   window.history.back();
 };
 

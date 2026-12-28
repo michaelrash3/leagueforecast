@@ -562,16 +562,24 @@ export default function App() {
    * so Back from it lands on the page as it was, and a reload on it opens the panel again. On a
    * phone Back is how a sheet is put away, and here it left the app with the panel still open.
    *
-   * A panel that is already in the address adds none: its team is written over the entry it is on.
-   * That is another team opened from inside the panel, and a panel a link opened, which Back
-   * leaves as it left the link.
+   * A panel that is already open adds none: its team is written over the entry it is on. That is
+   * another team opened from inside the panel, and a panel a link opened, which Back leaves as it
+   * left the link. Open is the address naming a team the season has. A team it has not draws no
+   * panel, and asked only whether the address named one, the team opened over it was given no
+   * entry and Back left the app. Asked of the address and the store, not of the panel last drawn:
+   * Close and the next team can both be pressed before the page draws again.
    */
-  const openTeamData = useCallback((teamId: string) => {
-    setSelectedTeamId(teamId);
-    if (typeof window === "undefined") return;
-    if (linkedTeamIdFromUrl() === null) markClubSheet(teamDataUrl(teamId));
-    else replaceTeamDataUrl(teamId);
-  }, []);
+  const openTeamData = useCallback(
+    (teamId: string) => {
+      setSelectedTeamId(teamId);
+      if (typeof window === "undefined") return;
+      const named = linkedTeamIdFromUrl();
+      if (seasonStore.get().season.teams.some((team) => team.id === named))
+        replaceTeamDataUrl(teamId);
+      else markClubSheet(teamDataUrl(teamId));
+    },
+    [seasonStore]
+  );
   /*
    * Back and Forward follow the team an entry names, as the mode follows its entry
    * (`useAppMode`): off the panel's entry the panel shuts, and Forward onto it opens it again.

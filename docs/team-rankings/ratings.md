@@ -570,7 +570,34 @@ places read the stored order and no longer do:
 
 `boardOrder.test.ts` builds every board of the fixture from the roster and the games shuffled, each
 and both, with their weeks and rank lines, and once from a year of more clubs than the sample, and
-holds them to the boards the fixture's own order gives, to the last digit.
+holds them to the boards the fixture's own order gives, to the last digit. The sample itself is not
+those boards' to hold: a board's web is read off the fit's games, already in the fit's order, so the
+old sample put back leaves every board the same. `fitOrder.test.ts` holds it, on games handed over
+shuffled, and holds each arm of the games' order and the table of one page built without the
+pages, which no caller in the app asks for and no board test reaches.
+
+A board's week was not the same until 28 December 2026 (board rules 15), though rules 14 said the
+whole board was. The Weekly reads the pool's games rather than the fit's, and left three ties to
+the order they are stored in: which of two games of one day with no start a streak reads last,
+which three of several upsets of one chance on one day are named, and which of two games ahead
+level on the odds, the places and the day. The fixture those boards were held on (seed 7) has no
+such tie, so its weeks agreed in every order; the 60-clubs-a-page fixture of seed 2 has one, and
+shuffled gave a club of last fall's 10U board a streak of 5 against 6. The ties are settled inside
+`theWeekly` (docs/data/views.md, "The Weekly"), and the test holds that fixture too, and a small
+pool made to hold all three. No row moved; a week holding a tie can, so the rules were raised.
+
+The starting level's re-measure ("How the level is re-measured, and when it moves") fits each of
+its four weekly cuts with the boards' own fit, so its fits have read in the fit's order since rules
+14. What it does beside each fit did not: the second solve and the residual scale's sums read the
+games as the caller held them, where they were meant to read the fit's own rows, and each week's
+scored games were summed as the pool stored them. On the fixture, with its games shuffled, the
+level read 0.1035818222727041 for 0.1035818222727016, and its error and each week's level moved
+with it in their last digits. Since 28 December 2026 it reads the rows off the fit
+(`ScoutYearFit.rated`) and puts each week's games in the fit's order, and gives the same answer
+to the last digit from the pool in any order (`closedLevels.test.ts`). No board reads any of
+this, so no rule was raised. The plain backtest and its sweeps never read the stored order: they
+sort their games by day and then by id before they cut or fit (`backtestGames`), which
+`scoutBacktest.test.ts` now holds.
 
 What moved: the leagues are found in another walk, so nearly every rating moved a little. On the
 fixture's 28 boards 3,943 of 3,957 shown ratings moved, half by less than 0.0005 runs, nine in ten

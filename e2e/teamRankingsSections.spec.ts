@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixedDay";
 
 /**
  * Team Rankings in the built app, whose sections each load their own code when first opened
@@ -10,7 +10,9 @@ import { expect, test, type Page } from "@playwright/test";
  * What the page fetched is read by source module, off each script's source map, since a module
  * shared by two chunks lands in a file named after whichever module the bundler picks. The pool is
  * seeded as an older version of the app kept it, in `localStorage`, which the store moves into
- * IndexedDB as it opens. Nothing leaves the machine: every request to another host is refused.
+ * IndexedDB as it opens: four finals of September 2026, played by the day every spec is given
+ * (`fixedDay.ts`), since a score dated after today is counted by nothing and the board is then
+ * empty. Nothing leaves the machine: every request to another host is refused.
  */
 
 const PAGE = "ag_10_2027";

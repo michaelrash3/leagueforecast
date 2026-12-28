@@ -3328,6 +3328,11 @@ export type ScoutYearFit = {
  * age gap, and its recency weight, read over these games alone. Its own function so a second solve
  * over the very rows a year was fitted on can be made without rebuilding them some other way: the
  * starting level's re-measure (`compareClosedLevels`) solves each weekly cut once more.
+ *
+ * The very rows only when handed the fit's own games (`ScoutYearFit.rated`), which are in the
+ * fit's order (`fitOrder.ts`). The games a fit was given, in the caller's order, make the same
+ * rows in another order, and the weights' mean and every sum over the rows then differ from the
+ * fit's in their last digits; the re-measure read those until 28 December 2026.
  */
 export const yearFitGames = (rated: readonly RatedScoutGame[]): RatingGame[] => {
   const weights = recencyWeightsFor(rated.map(({ game }) => game));
@@ -4402,8 +4407,10 @@ export const renameChoiceRows = (
  * result; those are dropped rather than kept as a nonsense row.
  *
  * `intoId` is the holder of the name the person picked where several hold it (`renameChoices`);
- * without one, or with one that does not hold the name, the club is the page rule's
- * (`namesakeToFoldInto`).
+ * without one the club is the page rule's (`namesakeToFoldInto`). A pick that no longer holds the
+ * name changes nothing, and `stalePick` says so: the roster moved under the question (a pull
+ * renamed the club, or folded it away), and the page rule's club is not the one that was picked.
+ * It used to be folded into all the same.
  */
 export const renameScoutTeam = (
   teamId: string,
@@ -4418,6 +4425,7 @@ export const renameScoutTeam = (
   mergedInto: ScoutTeam | null;
   droppedGames: number;
   collapsedGames: number;
+  stalePick?: true;
 } => {
   const display = cleanTeamName(nextName).trim();
   if (!display) return { teams, games, mergedInto: null, droppedGames: 0, collapsedGames: 0 };
@@ -4427,6 +4435,8 @@ export const renameScoutTeam = (
     intoId === undefined
       ? undefined
       : namesakesOf(teamId, key, teams).find((team) => team.id === intoId);
+  if (intoId !== undefined && !picked)
+    return { teams, games, mergedInto: null, droppedGames: 0, collapsedGames: 0, stalePick: true };
   const target = picked ?? namesakeToFoldInto(teamId, key, teams, games);
 
   if (!target) {

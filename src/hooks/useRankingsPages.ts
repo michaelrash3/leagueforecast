@@ -197,6 +197,28 @@ export function useRankingsPages(ageGroups: AgeGroup[], today: string) {
     });
   };
 
+  /**
+   * Opens a page made this instant, which `ageGroups` does not hold until the next render: by the
+   * page itself, since `openPage` looks its id up there, finds nothing and writes an address that
+   * names no page.
+   *
+   * Marking it picked (`pickPage`) is not opening it. The page open is the one the address names,
+   * and a page made beside another was left behind it: the tabs stayed where they were under a
+   * toast naming the new page, and the game typed next was filed on the old one. Pushed as any
+   * page asked for is, so Back returns to the page it was made from, and the section stays. The
+   * page already open is left as it is: a League Standings season put on it made no page.
+   */
+  const openMadePage = (group: AgeGroup) => {
+    if (group.id === selectedAgeGroupId) return;
+    setPickedGroupId(group.id);
+    push({
+      mode: "rankings",
+      ...(ageGroupLevel(group) === undefined ? {} : { ageLevel: ageGroupLevel(group) }),
+      ...(ageGroupYear(group) === undefined ? {} : { year: ageGroupYear(group) }),
+      section,
+    });
+  };
+
   /** Moving between areas is a page in its own right, so Back returns to the one before it. */
   const openSection = (next: RankingsSection) => {
     if (next === section) return;
@@ -266,6 +288,7 @@ export function useRankingsPages(ageGroups: AgeGroup[], today: string) {
     groupsInYear,
     yearChoices,
     openPage,
+    openMadePage,
     openSection,
     openSegment,
     openYear,

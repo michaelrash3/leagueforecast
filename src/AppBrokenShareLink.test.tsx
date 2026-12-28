@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -78,6 +78,49 @@ describe("a shared season link that cannot be read", () => {
     expect(asked).not.toHaveTextContent(/Replace your current/);
     await user.click(within(asked).getByRole("button", { name: "Open it" }));
     await waitFor(() => expect(loadTeams().map((team) => team.name)).toEqual(["Aces", "Bears"]));
+  });
+
+  /*
+   * A second link, pasted over the address of the tab the first was opened in. Only the first of a
+   * visit was asked about: the second stayed in the address with nothing said, and the season on
+   * screen was still the first's.
+   */
+  it("asks about a second link followed in the same visit, kept or not", async () => {
+    const user = userEvent.setup();
+    const link = (names: [string, string]) =>
+      buildShareUrl("https://example.com/", {
+        v: 1,
+        teams: [
+          { id: "A", name: names[0] },
+          { id: "B", name: names[1] },
+        ],
+        matchups: [{ id: "g1", date: "5/1", away: "A", home: "B" }],
+        logs: {},
+        settings: DEFAULT_SETTINGS,
+      }).split("#")[1] ?? "";
+    const follow = (hash: string) => {
+      window.history.replaceState(null, "", `/#${hash}`);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    };
+    window.history.replaceState(null, "", `/#${link(["Aces", "Bears"])}`);
+    render(<App />);
+    const first = await screen.findByRole("dialog", { name: "Open this shared season?" });
+    await user.click(within(first).getByRole("button", { name: "Open it" }));
+    await waitFor(() => expect(loadTeams().map((team) => team.name)).toEqual(["Aces", "Bears"]));
+    expect(window.location.hash).toBe("");
+
+    act(() => follow(link(["Comets", "Ducks"])));
+    const second = await screen.findByRole("dialog", { name: "Load shared season snapshot?" });
+    await user.click(within(second).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(loadTeams().map((team) => team.name)).toEqual(["Aces", "Bears"]);
+
+    // And the same link again, after it was turned down, is a link followed again.
+    act(() => follow(link(["Comets", "Ducks"])));
+    const third = await screen.findByRole("dialog", { name: "Load shared season snapshot?" });
+    await user.click(within(third).getByRole("button", { name: "Load snapshot" }));
+    await waitFor(() => expect(loadTeams().map((team) => team.name)).toEqual(["Comets", "Ducks"]));
+    expect(window.location.hash).toBe("");
   });
 });
 

@@ -1,3 +1,4 @@
+import { isDatedAhead } from "../deletedGames";
 import { countsTowardRating } from "./games";
 import { segmentOfDate, segmentOn, type SeasonSegment } from "./seasons";
 import type { ScoutGame } from "./types";
@@ -27,6 +28,27 @@ export const countedByHalf = (
   });
   return counts;
 };
+
+/**
+ * How many of a page's games carry a score on a day still to come (`isDatedAhead`), which is why
+ * they count for nothing (`countsTowardRating`): what an empty board says in place of "add a game"
+ * when the games are there and are all ahead of today.
+ *
+ * The page's own, of the games handed over, which are its whole year's (`rankingPoolGroupIds`):
+ * the halves are counted over the year because the year is fitted together, but a score somebody
+ * typed ahead on the 12U page is no reason for the 9U board to be empty.
+ *
+ * It is seldom a score typed early. A League Standings date carries no year and is read in the
+ * year of the page its season is put on (`dateInSquadYear`), so last spring's season put on this
+ * year's page is a spring still to come, all of it, and the page showed nothing and gave no
+ * reason: the demo season did exactly this on a 2027 page on 1 December 2026, eighteen finals
+ * dated April and May of 2027.
+ */
+export const scoredAhead = (games: readonly ScoutGame[], pageId: string, today: string): number =>
+  games.reduce(
+    (count, game) => count + (game.ageGroupId === pageId && isDatedAhead(game, today) ? 1 : 0),
+    0
+  );
 
 /**
  * Which half a year opens on when the URL does not say.

@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, TODAY, type Page, type TestInfo } from "./fixedDay";
 
 /**
  * What a reader sees, measured in the built app (2.5): League Standings in light mode and dark, on a
@@ -352,11 +352,11 @@ const VIEWS = [
  * Team Rankings' pool for these checks, as an older version of the app kept it, in `localStorage`,
  * which the store moves into IndexedDB as it opens: one page of twelve clubs in two states, eight
  * weekends played and the next ones ahead, some with starts. The page's clock is held on a Friday
- * of that autumn, so the board, the card and the Games tab's day are the same on every run, and the
- * club marked as ours was last looked at two days before, last of the twelve, so the card opens on
- * what moved since. Placeholder names throughout.
+ * of that autumn, the day every spec is given (`fixedDay.ts`), so the board, the card and the Games
+ * tab's day are the same on every run, and the club marked as ours was last looked at two days
+ * before, last of the twelve, so the card opens on what moved since. Placeholder names throughout.
  */
-const RANKINGS_NOW = new Date("2026-10-30T12:00:00");
+const RANKINGS_NOW = TODAY;
 const RANKINGS_PAGE = "ag_10u_2027";
 const CLUBS = [
   "Aces",
@@ -510,7 +510,6 @@ for (const scheme of ["light", "dark"] as const) {
       });
 
       test("Team Rankings, on a seeded pool", async ({ page }, info) => {
-        await page.clock.setFixedTime(RANKINGS_NOW);
         await page.addInitScript((keys) => {
           // Once a visit, so a reload keeps whatever the page made of the pool.
           if (window.sessionStorage.getItem("e2e-seeded")) return;

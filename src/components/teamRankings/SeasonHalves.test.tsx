@@ -150,6 +150,28 @@ describe("the two halves of a baseball year", () => {
     expect(screen.getByText(/Fall 2026 has 3 games/)).toBeInTheDocument();
   });
 
+  it("says a page's games are dated after today rather than telling you to add one", async () => {
+    // Next year's page, holding scores on days still to come: none counts, so its board is empty,
+    // and the games are there. Most often a League Standings season put on another year's page.
+    const ahead = bothHalves()
+      .filter((one) => one.id.startsWith("f"))
+      .map((one) => ({
+        ...one,
+        ageGroupId: "ag_9u_2028",
+        date: one.date!.replace("2026", "2027"),
+      }));
+    renderTeamRankings({
+      ageGroups: [...pages, ageGroup(9, 2028)],
+      teams,
+      games: ahead,
+      search: "?view=rankings&age=9&year=2028",
+    });
+    expect(
+      await screen.findByText(/^3 games on this page have scores but are dated after today/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Add a game in Games/)).toBeNull();
+  });
+
   it("marks a half nobody has played on its own tab", () => {
     const autumnOnly = bothHalves().filter((one) => one.id.startsWith("f"));
     renderTeamRankings({ ageGroups: pages, teams, games: autumnOnly });

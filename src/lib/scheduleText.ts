@@ -420,15 +420,20 @@ const matchColumns = <T extends Record<string, readonly string[]>>(
 };
 
 export const readHeader = (cells: string[]): ColumnMap | null => {
+  // A Date, When or Played column is the date, whatever came before it: under "Day, Date,
+  // Opponent" the weekday's column was taken for it, the first of the date's names to be met, and
+  // no row had a date. A Day column is still the date where it is the only one of them.
+  const date = cells.findIndex((cell) => /^(?:(?:game)?date|when|played)$/.test(headerKey(cell)));
+  const dated = date < 0 ? {} : { date };
   // Matchup wins when both sides are named: "Home Team"/"Away Team" is unambiguous, while a lone
   // "Home" column in a schedule means home-or-away.
   const matchup = matchColumns(cells, MATCHUP_HEADERS);
   if (matchup.map.teamA !== undefined && matchup.map.teamB !== undefined) {
-    return { kind: "matchup", ...matchup.map };
+    return { kind: "matchup", ...matchup.map, ...dated };
   }
   const schedule = matchColumns(cells, SCHEDULE_HEADERS);
   // One stray match (a team literally named "Result") shouldn't turn a data row into a header.
-  return schedule.matched >= 2 ? { kind: "schedule", ...schedule.map } : null;
+  return schedule.matched >= 2 ? { kind: "schedule", ...schedule.map, ...dated } : null;
 };
 
 /**
@@ -436,6 +441,7 @@ export const readHeader = (cells: string[]): ColumnMap | null => {
  * start by the clock, a weekday, a field, a doubleheader's label.
  */
 const ONLY_WEEKDAY = new RegExp(`^${WEEKDAY_WORD},?$`, "i");
+const WEEKDAY_FIRST = new RegExp(`^${WEEKDAY_WORD},?\\s+`, "i");
 const isAsideCell = (value: string): boolean =>
   ONLY_CLOCK.test(value) ||
   ONLY_WEEKDAY.test(value) ||
@@ -448,6 +454,13 @@ const isAsideCell = (value: string): boolean =>
  * column, "8/22/2026,6:00 PM,Velocirabbits,W 6-5" was a game against a team called "6:00 PM", and
  * a table copied off a site with its Day column, one against "Sat". Null for a row with fewer than
  * two cells left, which lays out nothing to read the rows under it by.
+ *
+ * The first cell is a date with its weekday on it too, "Sat 8/22", which `parseScheduleDate` does
+ * not read (and is pinned not to, in `scheduleText.test.ts`). Asked of the cell as written, a day
+ * like that was no date, and once the start beside it was passed over the three cells left were
+ * read as an opponent and two scores: "Sat 8/22,Storm,6:00 PM,Riverside Park" was a game against
+ * "Sat 8/22", a new team for every row. An empty first cell is the day's too, and so is a number
+ * alone, the day of the month a heading names, "SAT 30": neither is an opponent.
  */
 const positionalMap = (cells: string[]): ColumnMap | null => {
   const kept = cells
@@ -455,7 +468,22 @@ const positionalMap = (cells: string[]): ColumnMap | null => {
     .filter((index) => !isAsideCell((cells[index] ?? "").trim()));
   const [first, second, third, fourth] = kept;
   if (first === undefined || second === undefined) return null;
-  const datedFirst = parseScheduleDate(cells[first] ?? "", { year: 2000 }) !== undefined;
+  const day = (cells[first] ?? "").trim().replace(WEEKDAY_FIRST, "");
+  const datedFirst =
+    !day || /^\d{1,2}$/.test(day) || parseScheduleDate(day, { year: 2000 }) !== undefined;
+  // Where the row starts at its opponent, a weekday alone in front of it stands where the other
+  // rows have their day: passed over with nothing in its place, "Thu,@ Sun Devils,," laid the table
+  // out with no date column, and no row under it had a date.
+  const weekday = ONLY_WEEKDAY.test((cells[0] ?? "").trim()) ? { date: 0 } : {};
+  // And a first cell with its marker on it, "vs. Storm", is the opponent however many cells follow,
+  // with its result or the two sides' runs after it: under a row with a weekday and no day,
+  // "Thu,vs. Storm,6 PM,3,,Away", it was taken for the day, and every row of the table was a game
+  // against its own score.
+  if (!datedFirst && splitOpponent(cells[first] ?? "").isHome !== undefined) {
+    return third === undefined || readResult(cells[second] ?? "")
+      ? { kind: "schedule", opponent: first, result: second, ...weekday }
+      : { kind: "schedule", opponent: first, teamScore: second, opponentScore: third, ...weekday };
+  }
   if (third !== undefined && fourth !== undefined) {
     // A whole result in the third, "W 6-5", is the result, with a place or a note after it; as one
     // side's runs it was no number, and the game came in dated with no score.
@@ -474,12 +502,12 @@ const positionalMap = (cells: string[]): ColumnMap | null => {
     // "6:00", is no score, and read as two score columns it made the date the opponent.
     return datedFirst || readResult(cells[third] ?? "")
       ? { kind: "schedule", date: first, opponent: second, result: third }
-      : { kind: "schedule", opponent: first, teamScore: second, opponentScore: third };
+      : { kind: "schedule", opponent: first, teamScore: second, opponentScore: third, ...weekday };
   }
   // An opponent and its result, "Velocirabbits,W 6-5": read as a date and an opponent, the result
   // was the opponent, and the line re-read whole gave a team called "Velocirabbits,W".
   return !datedFirst && readResult(cells[second] ?? "")
-    ? { kind: "schedule", opponent: first, result: second }
+    ? { kind: "schedule", opponent: first, result: second, ...weekday }
     : { kind: "schedule", date: first, opponent: second };
 };
 
@@ -525,7 +553,13 @@ const rowFromCells = (
   const { opponent, isHome: markerHome } = splitOpponent(opponentRaw);
   if (!opponent) return null;
 
-  const date = parseScheduleDate(cellAt(cells, map.date), context);
+  // A day written with its weekday, "Sat 8/22/2026", is read without it where it is not read with
+  // it. A row with one was dated only when its opponent's name sent it to be read as a line, "Cal
+  // Ripken 13-15", and such a name is now read from its cell.
+  const day = cellAt(cells, map.date);
+  const date =
+    parseScheduleDate(day, context) ??
+    parseScheduleDate(day.trim().replace(WEEKDAY_FIRST, ""), context);
   const homeAway = parseHomeAway(cellAt(cells, map.homeAway));
 
   // Scores can arrive as two columns or as one "6-5" cell; a lone score column holding "6-5" is
@@ -583,20 +617,54 @@ export const STATUS_SUFFIX = new RegExp(
  * True when a row read as a table clearly swallowed prose it should not have: its opponent still
  * holds a `vs.`/`@` marker or a whole score. That is what a comma inside a schedule line does —
  * `August 22, 2026 vs. X W 6-5` splits into two "cells" that are not cells at all.
+ *
+ * Not a cell that is the opponent after all, its name one that only looks like a score, "Babe Ruth
+ * 13-15 Blue" or "Storm (10-2)" (`holdsScore`): read whole, such a row of a table either could not
+ * be read or ran its cells together into a name, "8/22/2026,Babe Ruth 13-15 Blue,". Unless the cell
+ * starts with the year of a day split at its comma, "2027 Smithtown 10-12 Red", which is a line.
  */
 const looksUnparsed = (row: ParsedGameRow): boolean =>
   /(?:^|\s)(?:vs\.?|@|at)\s/i.test(row.teamB) ||
-  /\d{1,3}\s*[-–—]\s*\d{1,3}/.test(withoutAgeSpans(row.teamB));
+  holdsScore(row.teamB) ||
+  /^\d{4}\s.*\d\s*[-–—]\s*\d/.test(row.teamB);
 
 /**
  * Two ages a year apart, "11-12" or "9-10U": the age range a team's name carries ("Majors 11-12",
  * "Bombers 9-10U"), which read as a score skipped the row or took the numbers for a result.
  */
 const AGE_SPAN = /^(\d{1,2})\s*[-–—]\s*(\d{1,2})\s*u?$/i;
-const AGE_SPAN_IN = /\b(\d{1,2})\s*[-–—]\s*(\d{1,2})u?\b/gi;
-/** `text` with every age range in it taken out, for telling a score from a name. */
+// Not the front of a day written with dashes, "9-12-26", which is no division.
+const AGE_SPAN_IN = /\b(\d{1,2})\s*[-–—]\s*(\d{1,2})u?\b(?![-/]\d)/gi;
+/** A side's record in brackets, "(10-2)" or "(10-2-1)", as a site prints it after a name. */
+const RECORD_IN = /\(\d{1,2}-\d{1,2}(?:-\d{1,2})?\)/g;
+/**
+ * Two ages that name a division: a year apart, as `isAgeSpan` reads them, or up to three apart with
+ * the younger first, or any two from 13 to 19: 8-10, 9-12, 10-12, 13-15, 16-18 and 13-18 are the
+ * divisions leagues play in. No wider, since each is also a score a site can write.
+ */
+const isAgeDivision = (low: number, high: number): boolean =>
+  low >= 5 && (high === low + 1 || (high > low && high <= 19 && (high <= low + 3 || low >= 13)));
+/**
+ * `text` without what a name carries that is written like a score, for telling a score left inside
+ * a name from the name: a record in brackets, and an age division. Only ages a year apart were let
+ * through (`isAgeSpan`), so 8-10, 10-12, 13-15 and 16-18 were each a score: "vs. Babe Ruth 13-15
+ * Blue W 6-5" and "Smithtown 10-12 All Stars @ Rockets" were handed back as skipped, where both had
+ * been read. `isAgeSpan` stays as narrow as it was: it decides whether two numbers at a line's end
+ * are the result, and widened it would take an unlettered 7-10 for part of the name.
+ */
 export const withoutAgeSpans = (text: string): string =>
-  text.replace(AGE_SPAN_IN, (span) => (isAgeSpan(span) ? " " : span));
+  text
+    .replace(RECORD_IN, " ")
+    .replace(AGE_SPAN_IN, (span, low: string, high: string) =>
+      isAgeDivision(Number(low), Number(high)) ? " " : span
+    );
+/**
+ * True for a name with a whole score still in it, "Storm 6-5 in 8". Two numbers of up to three
+ * digits with no digit either side: found anywhere in a run of digits, a season on a name, "Storm
+ * 2025-26", was the score 025-26.
+ */
+const holdsScore = (name: string): boolean =>
+  /(?<!\d)\d{1,3}\s*[-–—]\s*\d{1,3}(?!\d)/.test(withoutAgeSpans(name));
 export const isAgeSpan = (text: string): boolean => {
   const read = AGE_SPAN.exec(text.trim());
   if (!read) return false;
@@ -606,10 +674,15 @@ export const isAgeSpan = (text: string): boolean => {
 
 /**
  * What stands between the two sides of a line that names both, "Comets vs Rockets", "Comets @
- * Rockets", "Comets at Rockets": the marker a one-team schedule writes before its opponent, in the
- * middle instead.
+ * Rockets": the marker a one-team schedule writes before its opponent, in the middle instead. Not
+ * "at", which as often comes before where the game is: read as a marker, "8/22/2026 Storm at
+ * Riverside Park" on a team's own schedule was a game between Storm and a team called Riverside
+ * Park, neither of them the team whose schedule it is.
  */
-const INNER_MARKER = /\s*@\s*|\s+(?:at|vs\.?|v\.?|versus)\s+/gi;
+const INNER_MARKER = /\s*@\s*|\s+(?:vs\.?|v\.?|versus)\s+/gi;
+/** True where a marker starts `text`, or stands between two sides in it. */
+const marked = (text: string): boolean =>
+  splitOpponent(text).isHome !== undefined || text.search(INNER_MARKER) >= 0;
 /**
  * What a line of a standings table or a page's furniture reads as when it ends like a score:
  * "Record: 5-3", "Overall 12-4", "Home 3-1". None is an opponent.
@@ -626,6 +699,16 @@ const namesNobody = (name: string): boolean =>
   ONLY_FIELD.test(name) ||
   ONLY_CLOCK.test(name) ||
   /^of\s+\d+$/i.test(name);
+/**
+ * What is left of a line that had no opponent on it: its day, which is then not taken off as the
+ * day, or its result's letter. With the start passed over, "8/30/2026 6:00 PM W 6-5" and "Sat 6:00
+ * PM W 6-5" were games against teams called "8/30/2026" and "Sat". The month is one written as a
+ * month (`MONTH_WORD`): "Mayhem 2" is a team.
+ */
+const NO_OPPONENT = new RegExp(
+  `^(?:[wlt]|(?:${WEEKDAY_WORD},?\\s*)?(?:\\d[\\d/-]*(?:st|nd|rd|th)?|${MONTH_WORD}\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?)?,?)$`,
+  "i"
+);
 
 /**
  * `SAT 22 vs. Velocirabbits 9U W 6-5` and friends — one game per line, no delimiters.
@@ -701,22 +784,36 @@ const rowFromLine = (line: string, context: DateContext): ParsedGameRow | null =
   // The start, after the day: "6:00 PM", a bare "6pm" or "6 PM" (which stayed on the name, "6pm @
   // Ambush"), its time zone, "Noon", or a start not set yet before the marker, "TBD vs. Storm". Then
   // the game's own number.
+  const start = LEADING_CLOCK.exec(rest);
+  if (start) {
+    // A zone's two letters are a state's as well, or a club's: "6:00 PM CT Bulldogs" is as likely
+    // the CT Bulldogs, the team it was read as before a zone was read at all. Taken for the zone
+    // only where the game's marker follows them, "6:00 PM CT vs. Bulldogs"; three letters, "EDT",
+    // are no state's and always are.
+    const after = rest.slice(start[0].length);
+    const zone = /\s([ECMP]T)\s*$/.exec(start[0]);
+    rest = zone && !marked(after) ? `${zone[1]} ${after}` : after;
+  }
   rest = rest
-    .replace(LEADING_CLOCK, "")
     .replace(/^\d{1,2}:\d{2}\s*(?:am|pm)?\s*/i, "")
     .replace(LEADING_UNSET_START, "")
-    .replace(LEADING_GAME_LABEL, "")
     .trim();
+  // The game's own number comes off only before a marker, "Game 1 vs. Storm" or "Game 1 Comets vs
+  // Rockets", or where it is set off from what follows, "Game 2: Storm": before a bare name it is
+  // as likely the name's start, and "Game 7 Baseball" came in as a team called "Baseball".
+  const unlabelled = rest.replace(LEADING_GAME_LABEL, "");
+  if (marked(unlabelled) || /^\D+\d+\s*[:.)–-]\s/.test(rest)) rest = unlabelled;
   const { opponent, isHome } = splitOpponent(rest);
   if (!opponent) return null;
 
   // A game row carries at least one of: a date, a score, or a vs/@ marker. Without any of those
   // the line is prose, and calling it an opponent would import a sentence as a team.
   if (date === undefined && scores === undefined && isHome === undefined) return null;
-  if (namesNobody(opponent)) return null;
+  // After a marker a number is a team's name, "vs. 316"; with none it is the day.
+  if (namesNobody(opponent) || (isHome === undefined && NO_OPPONENT.test(opponent))) return null;
   // A whole score still inside the name is a result this reader could not place ("6-5 in 8"), and
   // a name holding one is no team's.
-  if (/\d{1,3}\s*[-–—]\s*\d{1,3}/.test(withoutAgeSpans(opponent))) return null;
+  if (holdsScore(opponent)) return null;
 
   const dated = date ? { date } : {};
   const scored = scores ? { scoreA: scores.teamScore, scoreB: scores.opponentScore } : {};
@@ -734,7 +831,7 @@ const rowFromLine = (line: string, context: DateContext): ParsedGameRow | null =
   }
   // After its own marker, a second one names a third side: "vs. Comets vs Rockets". An "at" there
   // is as likely a place, or a word of the name, and stays.
-  if (isHome !== undefined && /\s*@\s*|\s+(?:vs\.?|v\.?|versus)\s+/i.test(opponent)) return null;
+  if (isHome !== undefined && opponent.search(INNER_MARKER) >= 0) return null;
 
   return { teamB: opponent, ...dated, ...scored };
 };
@@ -802,12 +899,48 @@ const DAY_WITH_COMMAS = new RegExp(
   `^(?:(${WEEKDAY_WORD}),\\s+(?=${MONTH_WORD}\\s+\\d))?(?:(${MONTH_WORD}\\s+\\d{1,2}(?:st|nd|rd|th)?),(\\s*\\d{4})(?!\\d))?`,
   "i"
 );
-const withDayUnsplit = (line: string): string =>
+const withDayUnsplit = (line: string, weekdays = true, years = true): string =>
   line.replace(
     DAY_WITH_COMMAS,
     (_whole, weekday?: string, day?: string, year?: string) =>
-      `${weekday === undefined ? "" : `${weekday} `}${day === undefined ? "" : `${day} ${(year ?? "").trim()}`}`
+      `${weekday === undefined ? "" : `${weekday}${weekdays ? "" : ","} `}${day === undefined ? "" : `${day}${years ? " " : ","}${(year ?? "").trim()}`}`
   );
+
+/** How a day starts: a number, or a month and nothing else (`MONTH_WORD`). */
+const STARTS_A_DAY = new RegExp(`^(?:\\d|${MONTH_WORD}\\s)`, "i");
+/**
+ * A cell that is no team's name: empty, an aside, a year, a result or a day. The day is asked how
+ * it starts first: `parseScheduleDate` goes by a word's first letters, and took "Mayhem 2", a
+ * club's second team, for the second of May.
+ */
+const namesNoTeam = (cell: string): boolean =>
+  !cell ||
+  isAsideCell(cell) ||
+  /^\d{4}$/.test(cell) ||
+  readResult(cell) !== undefined ||
+  (STARTS_A_DAY.test(cell) && parseScheduleDate(cell, { year: 2000 }) !== undefined);
+
+/**
+ * A line's cells between commas. Under no header the day at its front is kept whole
+ * (`withDayUnsplit`), since nothing else says which commas are the day's own. Under a header the
+ * columns it names say so: the day's commas are taken for the day's own only as far as that puts a
+ * name in every column the header gives a team, first where the row then has as many cells as the
+ * header. Kept whole before the header was asked, "Sat, Aug 22, Storm, W 6-5" under "Day, Date,
+ * Opponent, Result" lost its Day column and was a game against "Sat, Aug 22, Storm,", and any four
+ * digits after the date, a game's number under "Date,Game,Opponent,Result", were taken for its year.
+ */
+const cellsBetweenCommas = (line: string, header: ColumnMap | null, width: number): string[] => {
+  const whole = splitCells(withDayUnsplit(line), ",");
+  if (!header) return whole;
+  const teams = header.kind === "schedule" ? [header.opponent] : [header.teamA, header.teamB];
+  const fits = [
+    splitCells(line, ","),
+    splitCells(withDayUnsplit(line, false), ","),
+    splitCells(withDayUnsplit(line, true, false), ","),
+    whole,
+  ].filter((cells) => teams.every((at) => !namesNoTeam(cellAt(cells, at))));
+  return fits.find((cells) => cells.length === width) ?? fits[0] ?? whole;
+};
 
 /** `today` is only ever passed by a test; the app reads the clock. */
 export const parseScheduleText = (
@@ -828,6 +961,8 @@ export const parseScheduleText = (
   let map: ColumnMap | null = null;
   /** The header as written, to know it when it comes again; undefined under guessed columns. */
   let headerWritten: string | undefined;
+  /** How many columns the header named. */
+  let headerWidth = 0;
   /** The columns were guessed from the first row's cells rather than named by a header. */
   let positional = false;
 
@@ -867,19 +1002,33 @@ export const parseScheduleText = (
       return;
     }
 
-    const cells = splitCells(delimiter === "," ? withDayUnsplit(cellsLine) : cellsLine, delimiter);
+    const readWhole = (written = line) => {
+      const row = rowFromLine(written, context);
+      if (row) keep(row);
+      else skipped.push(line);
+    };
+
+    const cells =
+      delimiter === ","
+        ? cellsBetweenCommas(cellsLine, positional ? null : map, headerWidth)
+        : splitCells(cellsLine, delimiter);
     if (cells.length >= 2) {
       if (!map) {
         const header = readHeader(cells);
         if (header) {
           map = header;
           headerWritten = headerKeys(cells);
+          headerWidth = cells.length;
           return;
         }
         map = positionalMap(cells);
-        positional = true;
+        positional = map !== null;
         if (!map) {
-          skipped.push(line);
+          // Too few cells for a table: a line with a comma in it, "Sat, 8/22/2026 vs. Storm", whose
+          // weekday is passed over as an aside and leaves one cell, which is read as the line it
+          // is. Handed back as skipped, every line of a schedule that writes its days that way was
+          // lost.
+          readWhole(cells.filter((cell) => !isAsideCell(cell.trim())).join(" "));
           return;
         }
       }
@@ -912,12 +1061,7 @@ export const parseScheduleText = (
       // look like cells but aren't; the giveaway is an opponent that still holds a marker or a
       // score. Re-read those as a line rather than importing the prose as a team name.
       if (row && looksUnparsed(row)) {
-        const asLine = rowFromLine(line, context);
-        if (asLine) {
-          keep(asLine);
-          return;
-        }
-        skipped.push(line);
+        readWhole();
         return;
       }
 
@@ -926,9 +1070,7 @@ export const parseScheduleText = (
       return;
     }
 
-    const row = rowFromLine(line, context);
-    if (row) keep(row);
-    else skipped.push(line);
+    readWhole();
   });
 
   // A "team" column is only a subject if every row agrees; mixed values mean it names both sides.

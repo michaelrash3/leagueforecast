@@ -53,7 +53,7 @@ import {
 import type { GcImportState, PoolTidy } from "../lib/gameChangerImport";
 import { remainingIds } from "../lib/gameChangerPull";
 import { deriveAllKnown, gamesOnPages, leagueTeamIdsOn } from "../lib/live/allKnown";
-import { countedByHalf, segmentWorthShowing } from "../lib/teamRankings/halves";
+import { countedByHalf, scoredAhead, segmentWorthShowing } from "../lib/teamRankings/halves";
 import {
   placesOf,
   unknownStateCountOf,
@@ -330,6 +330,7 @@ export function TeamRankingsView({
     routeSegment,
     calendarSegment,
     openPage,
+    openMadePage,
     openSection,
     openSegment,
     openYear,
@@ -663,7 +664,7 @@ export function TeamRankingsView({
       showToast("League season taken off Team Rankings.");
       return;
     }
-    pickPage(group.id);
+    openMadePage(group);
     // Made by this, where no page had its id before: a page is made under its age and year's id
     // (`newPageId`), which is not the one the command carried.
     showToast(
@@ -682,7 +683,7 @@ export function TeamRankingsView({
     const run = runCommand({ kind: "page.add", season, pageId: createAgeGroupId() });
     if (!run.ok) return;
     const group = findAgeGroupForSeason(season, [...(writtenGroups(run) ?? ageGroups)]);
-    if (group) pickPage(group.id);
+    if (group) openMadePage(group);
     showToast(
       `${formatAgeGroupName(season.ageLevel, season.year)} created. Add its games on the Games tab.`,
       { tone: "success" }
@@ -775,6 +776,12 @@ export function TeamRankingsView({
         today
       ),
     [poolGames, ageGroups, selectedAgeGroupId, today]
+  );
+
+  /** The page's games scored on a day still to come, for an empty board to say so. */
+  const gamesScoredAhead = useMemo(
+    () => scoredAhead(poolGames, selectedAgeGroupId, today),
+    [poolGames, selectedAgeGroupId, today]
   );
 
   /**
@@ -1190,6 +1197,13 @@ export function TeamRankingsView({
       if (choices.length > 1) return renameChoiceRows(choices, everyGame, ageGroups);
     }
     const preview = renameScoutTeam(teamId, nextName, allKnown.teams, everyGame, ageGroups, intoId);
+    if (preview.stalePick) {
+      // The pool moved under the question. Nothing is folded into a club that was not picked.
+      showToast("That club no longer has this name. Type the name again to choose.", {
+        tone: "error",
+      });
+      return undefined;
+    }
     if (preview.mergedInto) {
       const moved = everyGame.filter(
         (game) => game.teamAId === teamId || game.teamBId === teamId
@@ -1355,6 +1369,7 @@ export function TeamRankingsView({
                       otherPlayed: segmentGames[selectedSegment === "fall" ? "spring" : "fall"],
                     }
               }
+              scoredAhead={gamesScoredAhead}
               rankings={rankings}
               rankingsStale={rankingsStale}
               {...(rankingsStale && standIn === "live"

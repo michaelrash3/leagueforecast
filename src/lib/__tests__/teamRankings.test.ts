@@ -1738,9 +1738,21 @@ describe("renameScoutTeam", () => {
       expect(out.teams.map((one) => one.id)).toEqual(["S-TXTIG", "S-OHTIG", "S-KYTIG", "S-OTTR"]);
     });
 
-    it("keeps to the page rule for a pick that does not hold the name", () => {
+    // It folded into the page rule's club, S-OHTIG, which is not the one that was picked.
+    it("changes nothing for a pick that does not hold the name, and says the pick is stale", () => {
       const out = renameScoutTeam("S-TIGR", "Tigers", roster, played, [u10, u12], "S-OTTR");
-      expect(out.mergedInto?.id).toBe("S-OHTIG");
+      expect(out).toEqual({
+        teams: roster,
+        games: played,
+        mergedInto: null,
+        droppedGames: 0,
+        collapsedGames: 0,
+        stalePick: true,
+      });
+      expect(out.teams).toBe(roster);
+      expect(
+        renameScoutTeam("S-TIGR", "Tigers", roster, played, [u10, u12], "S-GONE")
+      ).toMatchObject({ mergedInto: null, stalePick: true });
     });
 
     it("has nothing to ask where one namesake alone shares a page, or the name is one club's", () => {

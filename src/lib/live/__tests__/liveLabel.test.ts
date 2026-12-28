@@ -41,11 +41,11 @@ describe("what the live board says it is", () => {
     );
   });
 
-  it("says by when the boards update again, only for a board behind the copy with a wait to come", () => {
+  it("says when the next rebuild is queued for, only for a board behind the copy with a wait to come", () => {
     const now = new Date(2027, 3, 15, 15, 0);
     const waitUntil = new Date(2027, 3, 16, 0, 1).toISOString();
     expect(label({ standing: "behind-copy", waitUntil, now })).toBe(
-      "The cloud's board, from before the latest changes · boards update again by 12:01 AM tomorrow"
+      "The cloud's board, from before the latest changes · next rebuild queued for 12:01 AM tomorrow"
     );
     // Over, or with no clock to tell by, it says nothing; nor does a board that is not behind.
     const later = new Date(2027, 3, 16, 0, 2);

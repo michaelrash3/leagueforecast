@@ -1475,8 +1475,14 @@ const apply = (read: PoolRead, command: PoolCommand): CommandResult => {
     case "page.add": {
       const groups = read.groups();
       const { ageLevel, year } = command.season;
-      // An age the app has pages for, and no second page of it in the year.
-      if (!AGE_LEVELS.includes(ageLevel) || findAgeGroupForSeason(command.season, [...groups]))
+      // An age the app has pages for, in a year it could hold one of, and no second page of it
+      // in the year. Any whole number passed for the year, 0 and 20270 among them, and the page
+      // made sat in the tabs with games that could be dated on no day of it.
+      if (
+        !AGE_LEVELS.includes(ageLevel) ||
+        !isSquadYear(year) ||
+        findAgeGroupForSeason(command.season, [...groups])
+      )
         return { ok: false, why: "refused" };
       const made: AgeGroup = {
         id: newPageId(ageLevel, year, groups, command.pageId),

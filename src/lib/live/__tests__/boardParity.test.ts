@@ -739,12 +739,30 @@ describe("the boards a server builds", BUILDS_EVERY_BOARD, () => {
         ag_14u_2027: thisYear,
         ag_showcase: { fall: 0, spring: 0 },
       },
+      // Each page's own games with a score and a day after the fixture's: pinned 28 December 2026,
+      // when the count was first published, and checked below against the stored games themselves.
+      ahead: {
+        ag_8u_2027: 1,
+        ag_9u_2027: 11,
+        ag_10u_2027: 12,
+        ag_11u_2027: 4,
+        ag_12u_2027: 11,
+        ag_13u_2027: 5,
+        ag_14u_2027: 10,
+      },
     });
+    const scoredAfterToday = new Map<string, number>();
+    for (const game of loadScoutGamesForYear(2027)) {
+      if (game.teamAScore === undefined || !game.date || game.date <= FIXTURE_TODAY) continue;
+      scoredAfterToday.set(game.ageGroupId, (scoredAfterToday.get(game.ageGroupId) ?? 0) + 1);
+    }
+    expect(new Map(Object.entries(pages.ahead ?? {}))).toEqual(scoredAfterToday);
     // In the order the boards come out in, and with no pull time where the roster was never pulled.
     expect(Object.keys(pages.halves)).toEqual(ratingPools(ageGroups).flat());
     expect(livePagesOf(buildBoardsAndFacts({ ...bare, today: FIXTURE_TODAY }), null)).toEqual({
       league: pages.league,
       halves: pages.halves,
+      ahead: pages.ahead,
     });
     // A score dated ahead of the day counts in no half, as it rates nobody: a month earlier, the
     // spring holds fewer.
@@ -792,7 +810,16 @@ describe("the boards a server builds", BUILDS_EVERY_BOARD, () => {
     const built = (seasons: PageFacts["seasons"]): BoardsBuilt => ({
       boards: [],
       facts: new Map([
-        ["p", { halves: { fall: 0, spring: 0 }, league: new Set(), places: new Map(), seasons }],
+        [
+          "p",
+          {
+            halves: { fall: 0, spring: 0 },
+            ahead: 0,
+            league: new Set(),
+            places: new Map(),
+            seasons,
+          },
+        ],
       ]),
       known: new Map(),
     });
@@ -866,6 +893,11 @@ describe("the boards a server builds", BUILDS_EVERY_BOARD, () => {
      * schedule they stand in (`componentId`) by another of its clubs, a piece being named after
      * the club the joining of its games ends on, which the order they are read in decides. So the
      * two pins below are re-taken for that name alone, from 8c77277e and 5279835f.
+     * 15 settles the ties a board's week left to the order its games are stored in (`theWeekly`):
+     * which of two untimed games of a day a streak reads last, which upsets of one chance are
+     * named, and which of two level games ahead. It moves no row, and these pins read rows alone,
+     * so its steady boards are 14's; this fixture's weeks hold no such tie and are 14's as well,
+     * to the digit (`boardOrder.test.ts` holds a pool whose weeks do move).
      */
     const RULES_PINS: Record<number, string> = {
       1: "a2c59173",
@@ -882,6 +914,7 @@ describe("the boards a server builds", BUILDS_EVERY_BOARD, () => {
       12: "eac43e77",
       13: "eac43e77",
       14: "08566ed3",
+      15: "08566ed3",
     };
     expect(fingerprint(steady(builtBoards(stored())))).toBe(RULES_PINS[BOARD_RULES]);
     starts.off = true;

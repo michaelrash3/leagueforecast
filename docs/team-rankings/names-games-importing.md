@@ -145,20 +145,41 @@ start written without its minutes, with a time zone, or as `Noon` or `TBD`
 (`SUN 23 6pm @ Ambush` was a team called "6pm @ Ambush"); a field after the
 opponent; `Tie` after a level result. In a table with no header a start time, a
 weekday or a field between the date and the opponent is passed over, where
-`8/22/2026,6:00 PM,Velocirabbits,W 6-5` had been a game against "6:00 PM". A
-result cell is read with its status on it (`L 3-10 F/6` came in with no score),
-a header printed again partway down is no game (only the same header, cell for
-cell, since a row of data can hold two of a header's words), and a day written
-with commas (`Sat, Aug 22, 2026 vs. …`) is kept whole. A line naming both sides,
-`Comets vs Rockets 6-5`, is the two of them, the score in the order written.
+`8/22/2026,6:00 PM,Velocirabbits,W 6-5` had been a game against "6:00 PM"; a
+day written with its weekday in the first cell (`Sat 8/22`) is the day, an empty
+first cell or a weekday alone stands where the day would be, and a first cell
+with its marker on it (`vs. Storm`) is the opponent. A result cell is read with
+its status on it (`L 3-10 F/6` came in with no score), a header printed again
+partway down is no game (only the same header, cell for cell, since a row of
+data can hold two of a header's words), and a day written with commas (`Sat, Aug
+22, 2026 vs. …`) is kept whole on a line. Under a header its commas are the
+day's own only as far as the header's columns allow: `Sat, Aug 22, Storm, W 6-5`
+under `Day, Date, Opponent, Result` is four cells, and a `Date` column is the
+date whatever `Day` column stands before it. A line naming both sides, `Comets
+vs Rockets 6-5` or `Comets @ Rockets`, is the two of them, the score in the
+order written.
+
+What only looks like an aside stays on the name, since taking it off renames a
+team as surely as leaving an aside on makes one. A zone's two letters after the
+start are a state's as well, so they come off before the game's marker (`6:00 PM
+CT vs. Bulldogs`) and stay where a bare name follows (`6:00 PM CT Bulldogs`);
+three letters (`EDT`) or brackets are always the zone. A game's number at the
+front comes off before a marker or where it is set off (`Game 2: Storm`), and
+stays on a bare name ("Game 7 Baseball"). An age division ("Babe Ruth 13-15
+Blue", "Smithtown 10-12 All Stars", two ages up to three years apart, or any two
+from 13 to 19), a season ("Storm 2025-26") and a record in brackets ("Storm
+(10-2)") are part of a name and no score left in it. And "at" between two names
+is not read as naming both sides: `Storm at Riverside Park` on a team's own
+schedule is one opponent with a place after it.
 
 What cannot be read without a guess is listed as skipped instead: a result that
 says two things (`T 5-3`, `6-5 Tie`), a result letter on a line naming both
-sides, a whole score left inside a name, and what only ends like a score
-(`Record: 5-3`, `Overall 12-4`). A name that only looks like an aside is left
-alone: "Diamond Sox", "Bombers 9-10U", "Storm at Bat". A place written after a
-dash or an "at" cannot be told from a name written that way and still stays on
-it; the review table is where that is caught.
+sides, a whole score left inside a name, a line with a day and a result and no
+opponent, and what only ends like a score (`Record: 5-3`, `Overall 12-4`). A
+name that only looks like an aside is left alone: "Diamond Sox", "Bombers
+9-10U", "Storm at Bat". A place written after a dash or an "at" cannot be told
+from a name written that way and still stays on it; the review table is where
+that is caught.
 
 Everything goes through a review table before it is saved. Two things are never
 guessed: a year that is not in the data (`8/22` alone gets no date rather than a

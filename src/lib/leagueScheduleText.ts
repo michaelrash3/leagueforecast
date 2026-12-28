@@ -293,7 +293,8 @@ const readLine = (
   line: string,
   context: Context,
   carried: string | null,
-  squadYear: number
+  squadYear: number,
+  scoreFromCell = false
 ): Game | "skip" | undefined => {
   let rest = line
     .replace(/\t+/g, " ")
@@ -364,7 +365,9 @@ const readLine = (
   // not a final score on the second: it goes back on the name it came off. Not where the second
   // still ends in its own span, "Falcons 9-10 @ Wolves 9-10 6-5", whose last pair is the score
   // (found by Codex on #456).
-  if (runs && ENDS_LIKE_A_SCORE.test(first) && !ENDS_LIKE_A_SCORE.test(second)) {
+  // Nor a score that came from a cell of its own (`readCells`), which is on no name: under "Cal
+  // Ripken 13-15 at Storm" its "6-5 (F/6)" was put on the home side, a team called "Storm 6-5".
+  if (runs && !scoreFromCell && ENDS_LIKE_A_SCORE.test(first) && !ENDS_LIKE_A_SCORE.test(second)) {
     second = clampScheduleName(second + scoreWritten);
     runs = undefined;
   }
@@ -509,7 +512,9 @@ const readCells = (
   const [first, second] = numbers;
   const runs =
     score ?? (numbers.length === 2 && first && second ? `${first}-${second}` : undefined);
-  return readLine(runs ? `${game} ${runs}` : game, context, day ?? carried, squadYear) ?? "skip";
+  return (
+    readLine(runs ? `${game} ${runs}` : game, context, day ?? carried, squadYear, !!runs) ?? "skip"
+  );
 };
 
 /**

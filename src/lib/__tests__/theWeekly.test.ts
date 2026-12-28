@@ -232,6 +232,136 @@ describe("The Weekly", () => {
   });
 });
 
+/*
+ * The same games give the same week in whatever order they are handed over, which is the order a
+ * pool happens to be stored in. Each tie the order used to settle is made here, exactly, and read
+ * in every order of its games; each case fails with its own arm of the week's sorts taken out
+ * (tried on 28 December 2026, one arm at a time). The boards built from a whole pool are held in
+ * `live/__tests__/boardOrder.test.ts`.
+ */
+describe("The Weekly, from the same games in another order", () => {
+  /** Every order of a few games. */
+  const orders = <T>(items: readonly T[]): T[][] =>
+    items.length <= 1
+      ? [items.slice()]
+      : items.flatMap((item, at) =>
+          orders([...items.slice(0, at), ...items.slice(at + 1)]).map((rest) => [item, ...rest])
+        );
+  const inEveryOrder = (games: readonly ScoutGame[], rows: ScoutRankingRow[] = ROWS) =>
+    orders(games).map((order) => theWeekly(PAGE, rows, order, TODAY));
+  const allTheSame = (weeks: ReturnType<typeof theWeekly>[]) =>
+    weeks.forEach((week) => expect(week).toStrictEqual(weeks[0]));
+
+  it("reads a game not won as the later of two that a day's starts do not tell apart", () => {
+    // The Cs lost one and won one on the 1st, neither with a start, and have won five since: five
+    // is the run that is sure, and six was read whenever the loss happened to be stored first.
+    const split = [game("E", "C", "2026-09-01", 3, 2), game("C", "E", "2026-09-01", 4, 1)];
+    const since = days(2, 5).map((date) => game("C", "E", date, 4, 1));
+    for (const order of orders(split)) {
+      expect(theWeekly(PAGE, ROWS, [...order, ...since], TODAY).streaks).toEqual([
+        { teamId: "C", wins: 5 },
+      ]);
+    }
+    // The same of two games at one start; and a split on the club's latest day leaves it no run.
+    const at = { startTs: "2026-09-01T15:00:00.000Z" };
+    const timed = [game("E", "C", "2026-09-01", 3, 2, at), game("C", "E", "2026-09-01", 4, 1, at)];
+    const latest = [game("E", "C", "2026-09-08", 3, 2), game("C", "E", "2026-09-08", 4, 1)];
+    for (const order of orders(timed)) {
+      expect(theWeekly(PAGE, ROWS, [...order, ...since], TODAY).streaks[0]?.wins).toBe(5);
+    }
+    for (const order of orders(latest)) {
+      expect(theWeekly(PAGE, ROWS, [...since, ...order], TODAY).streaks).toEqual([]);
+    }
+  });
+
+  // Two clubs at the top and two at the bottom, far enough apart that every chance is the floor's.
+  const FLOOR_ROWS = [row("T1", 1, 10), row("T2", 2, 9), row("L1", 7, -10), row("L2", 8, -11)];
+
+  it("names upsets of one chance on one day by the board: the higher club beaten first", () => {
+    const routs = [
+      game("L1", "T1", "2026-10-21", 1, 0),
+      game("L1", "T2", "2026-10-21", 2, 0),
+      game("L2", "T1", "2026-10-21", 3, 0),
+      game("L2", "T2", "2026-10-21", 4, 0),
+    ];
+    const weeks = inEveryOrder(routs, FLOOR_ROWS);
+    expect(weeks).toHaveLength(24);
+    // Every one at exactly the floor: the top club's losses first, the lower winner's before the
+    // higher's, and the fourth, the least of them by both, left off.
+    expect(weeks[0]!.upsets.map((upset) => upset.chance)).toEqual([0.08, 0.08, 0.08]);
+    expect(weeks[0]!.upsets.map(({ winnerId, loserId }) => [winnerId, loserId])).toEqual([
+      ["L2", "T1"],
+      ["L1", "T1"],
+      ["L2", "T2"],
+    ]);
+    allTheSame(weeks);
+  });
+
+  it("names two upsets by one club of another on one day by their scores", () => {
+    const twice = [game("L1", "T1", "2026-10-21", 2, 0), game("L1", "T1", "2026-10-21", 1, 0)];
+    const weeks = inEveryOrder(twice, FLOOR_ROWS);
+    expect(weeks[0]!.upsets.map((upset) => upset.winnerRuns)).toEqual([1, 2]);
+    allTheSame(weeks);
+  });
+
+  it("gives an upset both schedules hold one chance, whichever copy is read first", () => {
+    // The winner's chance from its own bench is the floor; from the loser's it is one less 0.92.
+    const copies = [game("L1", "T1", "2026-10-21", 5, 3), game("T1", "L1", "2026-10-21", 3, 5)];
+    expect(winnerChance(copies[0]!, (id) => FLOOR_ROWS.find((r) => r.teamId === id), TODAY)).toBe(
+      0.08
+    );
+    const weeks = inEveryOrder(copies, FLOOR_ROWS);
+    expect(weeks[0]!.upsets).toHaveLength(1);
+    expect(weeks[0]!.upsets[0]!.chance).toBe(0.07999999999999996);
+    allTheSame(weeks);
+  });
+
+  // Clubs rated level, so every game between two of them is as near even as any other.
+  const LEVEL_ROWS = [row("P1", 1, 5), row("P2", 2, 5), row("P3", 3, 5), row("P4", 4, 5)];
+
+  it("picks the earlier of a doubleheader still to play, and a timed game before an untimed", () => {
+    const first = "2026-10-27T14:00:00.000Z";
+    const two = [
+      game("P1", "P2", "2026-10-27", undefined, undefined, {
+        startTs: "2026-10-27T17:00:00.000Z",
+      }),
+      game("P1", "P2", "2026-10-27", undefined, undefined, { startTs: first }),
+    ];
+    const weeks = inEveryOrder(two, LEVEL_ROWS);
+    expect(weeks[0]!.ahead?.start).toBe(Date.parse(first) / 60_000);
+    allTheSame(weeks);
+    const untimed = inEveryOrder([two[0]!, game("P1", "P2", "2026-10-27")], LEVEL_ROWS);
+    expect(untimed[0]!.ahead?.start).toBe(Date.parse("2026-10-27T17:00:00.000Z") / 60_000);
+    allTheSame(untimed);
+  });
+
+  it("picks between two games level on the odds, the places, the day and the start by id", () => {
+    // The first and fourth against the second and third: the same odds and the same two places.
+    const pairs = [game("P2", "P3", "2026-10-27"), game("P1", "P4", "2026-10-27")];
+    const weeks = inEveryOrder(pairs, LEVEL_ROWS);
+    expect(weeks[0]!.ahead).toEqual(expect.objectContaining({ teamAId: "P1", teamBId: "P4" }));
+    allTheSame(weeks);
+    // Rows that put two clubs at one place, which no board does and a caller's rows might.
+    const shared = [row("P1", 1, 5), row("X", 2, 5), row("Y", 2, 5)];
+    const either = inEveryOrder(
+      [game("P1", "Y", "2026-10-27"), game("P1", "X", "2026-10-27")],
+      shared
+    );
+    expect(either[0]!.ahead?.teamBId).toBe("X");
+    allTheSame(either);
+    const runs = [
+      ...days(1, 5).map((date) => game("Y", "P1", date, 4, 1)),
+      ...days(1, 5).map((date) => game("X", "P1", date, 4, 1)),
+    ];
+    for (const stored of [runs, [...runs].reverse()]) {
+      expect(theWeekly(PAGE, shared, stored, TODAY).streaks).toEqual([
+        { teamId: "X", wins: 5 },
+        { teamId: "Y", wins: 5 },
+      ]);
+    }
+  });
+});
+
 describe("an upset", () => {
   const rowOf = (teamId: string) => ROWS.find((one) => one.teamId === teamId);
 

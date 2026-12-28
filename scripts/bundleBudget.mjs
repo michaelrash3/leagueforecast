@@ -208,6 +208,15 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
  * they are, where each had been read into a team's name. That is the patterns and the rules that
  * tell them from a name, in the one module that reads the paste, so there is nothing to fetch
  * apart. By about a kilobyte above what it measures, as the opening's line was.
+ * Team Rankings to 90.5 KB on 28 Dec 2026 for the defects an independent review found in the
+ * changes of 18 December, which had merged without one, 89.8 KB against 89.3 KB on main (89,799
+ * bytes against 89,279): no feature, again, in code the opening already carried. The week's three
+ * ties settled by what the games say and not by the order they are stored in (`theWeekly.ts`), an
+ * empty board saying its games are scored ahead of the day, a page made beside another being
+ * opened, the wait for the next rebuild asked for on an open page and ended at its time
+ * (`useBoardsWait.ts`), and a stale pick of a namesake folding into nothing. Games moved inside
+ * its line for the same review, 13.1 KB against 12.5 (13,078 bytes), the pasted schedule's names
+ * no longer taken for its asides. By the whole kilobyte, as on 2 December.
  */
 const BUDGET = {
   firstDownload: 255_000,
@@ -224,7 +233,7 @@ const BUDGET = {
     Settings: 13_700,
     "Seasons at a glance": 4_400,
     "Since you last looked": 4_500,
-    "Team Rankings": 89_500,
+    "Team Rankings": 90_500,
   },
   sections: {
     Games: 13_500,

@@ -117,6 +117,7 @@ describe("pressing the filled-in button in September 2027", () => {
     const onPage = loadAgeGroups().find((group) => group.seasonIds.includes("default"));
     expect(onPage?.name).toBe("10U 2028");
     expect(harness.toasts()).toContain("League season added to 10U 2028.");
+    expect(window.location.search).toContain("year=2028");
   });
 
   it("makes the page when there is none for its age yet, and says so", async () => {
@@ -129,6 +130,9 @@ describe("pressing the filled-in button in September 2027", () => {
       "10U 2028"
     );
     expect(harness.toasts()).toContain("10U 2028 created, with your league season on it.");
+    // And opens it: the page open is the one the address names, which was left on 10U 2027.
+    expect(window.location.search).toContain("year=2028");
+    expect(window.location.search).toContain("section=setup");
   });
 
   it("and leaves the finished Fall 2026 board without this autumn's league teams", async () => {
@@ -138,6 +142,8 @@ describe("pressing the filled-in button in September 2027", () => {
     autumn2027();
     await user.click(screen.getByRole("button", { name: /^Put on 10U/ }));
     await user.click(screen.getByRole("tab", { name: "Rankings" }));
+    // The page the season was put on is the one open, so last year's is gone back to.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Season" }), "2027");
     await user.click(screen.getByRole("button", { name: /Fall 2026/ }));
     const fall2026 = screen
       .getByRole("heading", { name: /National top 25 · Fall 2026/ })

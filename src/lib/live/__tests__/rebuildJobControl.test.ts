@@ -79,6 +79,30 @@ describe("one durable rebuild for arriving saves", () => {
     expect(lapsedOwner({ lapsed: { owner: "x", until: "5" } })).toBeNull();
     expect(lapsedOwner({})).toBeNull();
   });
+  it("keeps the dead owner a launcher's request wrote over, for the job that claims over the launcher", async () => {
+    const { control, advance } = setup();
+    await control.request(TASK);
+    await control.claim("killed");
+    // A save while the owner's lease is good joins it, and names no one as gone.
+    advance(REBUILD_JOB_LEASE_MS - 1);
+    expect(await control.request(TASK)).toBe(false);
+    expect(lapsedOwner(await control.read())).toBeNull();
+    // Past the lease the save's launcher takes the job, and the job it starts finds whose it was.
+    advance(2);
+    expect(await control.request(TASK)).toBe(true);
+    const leaseEnd = Date.parse(TASK.savedAt) + REBUILD_JOB_LEASE_MS;
+    expect(await control.read()).toMatchObject({ owner: "launching", state: "queued" });
+    expect(lapsedOwner((await control.claim("next"))!)).toEqual({
+      owner: "killed",
+      until: leaseEnd,
+    });
+    // A launch that started no job, written over by the next: the record is still the kill.
+    expect(await control.release("next")).toBe(true);
+    await control.request(TASK);
+    advance(REBUILD_JOB_LEASE_MS + 1);
+    expect(await control.request(TASK)).toBe(true);
+    expect(lapsedOwner(await control.read())).toEqual({ owner: "killed", until: leaseEnd });
+  });
   it("keeps new requests pending while budget is deferred and accepts them once budget returns", async () => {
     const { control, advance } = setup();
     await control.request(TASK);

@@ -22,7 +22,7 @@ import {
   encodeScoutGames,
   encodeScoutTeams,
 } from "../../teamRankingsCompact";
-import { countedByHalf } from "../../teamRankings/halves";
+import { countedByHalf, scoredAhead } from "../../teamRankings/halves";
 import type { RetiredIds } from "../../teamRankings/retiredIds";
 import type { AutoRemovals } from "../../autoRemoved";
 import { daysBefore, pastBoardAsOf, rankLineStep, type PastBoard } from "../../rankMovement";
@@ -209,12 +209,15 @@ export const ratingPools = (ageGroups: AgeGroup[]): string[][] => {
  * knows (`deriveAllKnown` for its year), each as the page reads it:
  * - `halves`: how many counted games each half of its pool holds (`countedByHalf` over the games
  *   its boards are fitted from, the page's own `segmentGames`).
+ * - `ahead`: how many of the page's own games carry a score on a day still to come
+ *   (`scoredAhead`), for an empty board to say so.
  * - `league`: the clubs whose games on this page came from a League Standings season.
  * - `places`: each club of its year's town and state, off the roster as the page looks a row's
  *   club up (a map of every known club, the last of a repeated id winning).
  */
 export type PageFacts = {
   halves: Record<SeasonSegment, number>;
+  ahead: number;
   league: ReadonlySet<string>;
   places: ReadonlyMap<string, { city?: string; state?: string }>;
   /**
@@ -331,12 +334,10 @@ function* boardBuildSteps({
       places = new Map(known.teams.map((team) => [team.id, placeOf(team)]));
       placesOfYear.set(year, places);
     }
+    const onPage = gamesOnPages(known.games, rankingPoolGroupIds(pageId, ageGroups));
     return {
-      halves: countedByHalf(
-        gamesOnPages(known.games, rankingPoolGroupIds(pageId, ageGroups)),
-        year,
-        today
-      ),
+      halves: countedByHalf(onPage, year, today),
+      ahead: scoredAhead(onPage, pageId, today),
       league: leagueTeamIdsOn(known.derivedGames, pageId),
       places,
       seasons: new Map(
@@ -570,7 +571,8 @@ export const boardViews = (
 
 /**
  * What the publisher says of every page beside its boards (`LivePages`), in the order the boards
- * come out in: the roster's last pull, each page's counted games by half, the clubs of the League
+ * come out in: the roster's last pull, each page's counted games by half and its games scored
+ * ahead where it has any, the clubs of the League
  * Standings seasons it claims, and, when given, the copy's age groups themselves.
  */
 export const livePagesOf = (
@@ -586,9 +588,15 @@ export const livePagesOf = (
       halves: [...halves].sort(),
     }))
   );
+  // Only the pages that have any, and nothing at all for a pool with none: the meta of a pool
+  // nobody scored ahead in is the one it was.
+  const ahead = [...facts].flatMap(([pageId, page]): Array<[string, number]> =>
+    page.ahead > 0 ? [[pageId, page.ahead]] : []
+  );
   return {
     ...(pulledAt ? { pulledAt } : {}),
     halves: Object.fromEntries([...facts].map(([pageId, page]) => [pageId, { ...page.halves }])),
+    ...(ahead.length > 0 ? { ahead: Object.fromEntries(ahead) } : {}),
     ...(league.length > 0 ? { league } : {}),
     ...(ageGroups ? { groups: ageGroups } : {}),
   };

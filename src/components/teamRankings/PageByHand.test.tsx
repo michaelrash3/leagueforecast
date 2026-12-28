@@ -54,6 +54,30 @@ describe("an age page made by hand", () => {
     expect(loadScoutGames().map((game) => game.ageGroupId)).toEqual(["ag_10u_2027"]);
   });
 
+  it("is opened where the pool has a page already, so its games are not filed on that one", async () => {
+    /*
+     * The page open is the one the address names, and a page made beside it was only marked as
+     * picked, which is read where the address names none. So the tabs stayed on 9U 2027 under a
+     * toast naming 10U 2027, and the game typed next was filed on 9U. From an empty pool the new
+     * page is the only one and opened by default, which is all the walk above could see.
+     */
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const harness = renderTeamRankings({ ageGroups: [ageGroup(9, 2027)], teams: [], games: [] });
+    await user.click(screen.getByRole("tab", { name: "Setup" }));
+    await user.selectOptions(byHand().getByLabelText("Page age"), "10");
+    await user.click(byHand().getByRole("button", { name: "Add 10U 2027" }));
+    expect(harness.toasts()).toContain("10U 2027 created. Add its games on the Games tab.");
+    expect(window.location.search).toContain("age=10");
+    // Still on Setup, where it was made.
+    expect(window.location.search).toContain("section=setup");
+
+    await user.click(screen.getByRole("tab", { name: "Games" }));
+    await user.type(screen.getByPlaceholderText("Team name"), "Owls");
+    await user.type(screen.getByPlaceholderText("Opponent name"), "Wrens");
+    await user.click(screen.getByRole("button", { name: "Add Game" }));
+    expect(loadScoutGames().map((game) => game.ageGroupId)).toEqual(["ag_10u_2027"]);
+  });
+
   it("opens on the squad year being played, and offers no page an age and year has", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     renderTeamRankings({ ageGroups: [ageGroup(9, 2027)], teams: [], games: [] });

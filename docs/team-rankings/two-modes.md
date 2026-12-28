@@ -20,6 +20,14 @@ April offers, its eighteen finals were in a spring still to come. The page said
 "Add a game in Games to start ranking teams" over a full schedule and both halves
 read "not played", seen on 1 December 2026 on 9U 2027.
 
+A real season put on the page of another year does the same, last spring's on this
+year's page being a spring still to come. So a page counts its own games that carry
+a score on a day still to come (`scoredAhead`), and an empty board with any says so
+in place of asking for a game: how many there are, that a game counts from the day
+it is played, and that a season already played belongs on the page of the year it
+was played in. The cloud publishes the count beside each page's counted games, for
+the pages that have any, so a pool nobody scored ahead in publishes what it did.
+
 **Team Rankings → League, by choice.** Tournament results sharpen that league's
 _opponent-adjusted power ratings_, the matchup analysis built on them, and —
 through those ratings — the Forecast board's game picks, the simulated season,

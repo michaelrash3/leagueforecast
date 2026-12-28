@@ -1,44 +1,48 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { coerceLedger } from "../rebuildLedger";
-import { REBUILD_JOB_CONTROL } from "../rebuildJobControl";
+import { rebuildJobControl, REBUILD_JOB_CONTROL } from "../rebuildJobControl";
+import type { RebuildTask } from "../rebuildPlan";
 declare const process: {
   uptime: () => number;
   exitCode?: number;
   env: Record<string, string | undefined>;
 };
 
-const runtime = vi.hoisted(() => ({
-  values: new Map<string, Record<string, unknown>>(),
-  versions: new Map<string, number>(),
-  runs: 0,
-  killed: 0,
-  duration: 310000,
-  fail: false,
-  newSave: false,
-  enqueue: vi.fn(async () => {}),
-}));
+const runtime = vi.hoisted(() => {
+  const values = new Map<string, Record<string, unknown>>();
+  const versions = new Map<string, number>();
+  return {
+    values,
+    versions,
+    runs: 0,
+    killed: 0,
+    duration: 310000,
+    fail: false,
+    newSave: false,
+    enqueue: vi.fn(async () => {}),
+    // The documents the job reads and writes, and a launcher standing beside it in a test.
+    docs: {
+      readAt: async (path: string) =>
+        values.has(path)
+          ? {
+              fields: structuredClone(values.get(path)!),
+              token: String(versions.get(path) ?? 0),
+            }
+          : null,
+      replace: async (path: string, fields: Record<string, unknown>, token: string | null) => {
+        if (token !== (values.has(path) ? String(versions.get(path) ?? 0) : null)) return false;
+        values.set(path, structuredClone(fields));
+        versions.set(path, (versions.get(path) ?? 0) + 1);
+        return true;
+      },
+    },
+  };
+});
 vi.mock("../../../../functions/src/pullAccess", () => ({
   restAccess: () => ({}),
   enqueueRebuild: runtime.enqueue,
 }));
-vi.mock("../../cloud/firestoreRest", () => ({
-  firestoreRestDocuments: () => ({
-    readAt: async (path: string) =>
-      runtime.values.has(path)
-        ? {
-            fields: structuredClone(runtime.values.get(path)!),
-            token: String(runtime.versions.get(path) ?? 0),
-          }
-        : null,
-    replace: async (path: string, fields: Record<string, unknown>, token: string | null) => {
-      if (token !== (runtime.values.has(path) ? String(runtime.versions.get(path) ?? 0) : null))
-        return false;
-      runtime.values.set(path, structuredClone(fields));
-      runtime.versions.set(path, (runtime.versions.get(path) ?? 0) + 1);
-      return true;
-    },
-  }),
-}));
+vi.mock("../../cloud/firestoreRest", () => ({ firestoreRestDocuments: () => runtime.docs }));
 vi.mock("node:worker_threads", () => ({
   Worker: class {
     listeners = new Map<string, Set<(value: unknown) => void>>();
@@ -157,6 +161,20 @@ const killedJob = (leaseUntil: number, at = "2026-10-13T16:50:00.000Z") => {
   });
 };
 
+/**
+ * A save's launcher asking for the job, as `requestRebuildJob` does once it finds the boards
+ * behind: true where it took the job and would start one.
+ */
+const launcherAsks = () => {
+  const task: RebuildTask = {
+    copy: "copy",
+    kind: "edit",
+    window: 1,
+    savedAt: new Date().toISOString(),
+  };
+  return rebuildJobControl(runtime.docs).request(task);
+};
+
 // Keep Node's runtime entry out of the browser typecheck; it is checked with its Node types too.
 const start = () => import("../../../../functions/src/" + "rebuildJob.ts");
 
@@ -235,6 +253,65 @@ describe("the ranking job supervisor", () => {
     // the 22 s its metering counts before them.
     expect(ledger).toMatchObject({ open: null, failures: 0, dayFailed: 1, dayRuns: 2 });
     expect(ledger.dayGiBs).toBe((140 + 120) * 8 + 332 * 8);
+  });
+  it("runs after a killed job when a save's launcher took the job first, the lost run still settled", async () => {
+    // As it happens off a retry: the lease long over, a save's task asks (`requestRebuildJob`),
+    // writes its own hold over the dead owner and starts the job, which claims over that hold.
+    killedJob(Date.parse("2026-10-13T16:52:20Z"));
+    expect(await launcherAsks()).toBe(true);
+    expect(runtime.values.get(REBUILD_JOB_CONTROL)).toMatchObject({ owner: "launching" });
+    const running = start();
+    await vi.waitFor(() => expect(runtime.runs).toBe(1));
+    await vi.advanceTimersByTimeAsync(311000);
+    await running;
+    expect(runtime.values.get(REBUILD_JOB_CONTROL)).toMatchObject({ state: "done", owner: null });
+    // Not put off as busy to the dead reservation's end at 17:10:50, and no wait said for it.
+    expect(runtime.enqueue).not.toHaveBeenCalled();
+    expect(runtime.values.has("live/boardsWait")).toBe(false);
+    const ledger = coerceLedger(runtime.values.get("ops/rebuild"))!;
+    // As the job claiming straight from the dead owner: 140 s to its lease's end and the slack for
+    // the killed run, this one's 310 s and the 22 s before them, and not the 10,000 reserved.
+    expect(ledger).toMatchObject({ open: null, failures: 0, dayFailed: 1, dayRuns: 2 });
+    expect(ledger.dayGiBs).toBe((140 + 120) * 8 + 332 * 8);
+  });
+  it("charges once an owner taken for dead that was alive, its own late settle writing nothing", async () => {
+    // A job half a minute into its run, its lease read as over (as for one stalled past it) and a
+    // save's launcher writing over it. The job that launch starts settles the run by that lease;
+    // the first, alive after all, finds at its next renewal that the job is not its own and
+    // settles what it used, which must not land on top.
+    const first = start();
+    await vi.waitFor(() => expect(runtime.runs).toBe(1));
+    await vi.advanceTimersByTimeAsync(30_000);
+    const reservedAt = Date.parse(coerceLedger(runtime.values.get("ops/rebuild"))!.open!.at);
+    runtime.values.set(REBUILD_JOB_CONTROL, {
+      ...runtime.values.get(REBUILD_JOB_CONTROL)!,
+      until: reservedAt + 30_000,
+    });
+    runtime.versions.set(REBUILD_JOB_CONTROL, (runtime.versions.get(REBUILD_JOB_CONTROL) ?? 0) + 1);
+    expect(await launcherAsks()).toBe(true);
+    vi.resetModules();
+    const second = start();
+    await vi.waitFor(() => expect(runtime.runs).toBe(2));
+    // The lost run, settled by the lease: its 30 s and the slack. The second job's is open on
+    // all the day has left after it.
+    const taken = coerceLedger(runtime.values.get("ops/rebuild"))!;
+    expect(taken).toMatchObject({
+      dayGiBs: 10000,
+      dayFailed: 1,
+      dayRuns: 2,
+      open: { cost: { gibs: 10000 - (30 + 120) * 8 } },
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await first;
+    // The first job's settle found the open run another's, said so, and changed nothing.
+    expect(vi.mocked(console.log).mock.calls.join("\n")).toContain("rebuild-settle-error");
+    expect(coerceLedger(runtime.values.get("ops/rebuild"))).toEqual(taken);
+    await vi.advanceTimersByTimeAsync(311000);
+    await second;
+    expect(runtime.values.get(REBUILD_JOB_CONTROL)).toMatchObject({ state: "done", owner: null });
+    const ledger = coerceLedger(runtime.values.get("ops/rebuild"))!;
+    expect(ledger).toMatchObject({ open: null, dayFailed: 1, dayRuns: 2 });
+    expect(ledger.dayGiBs).toBe((30 + 120) * 8 + 332 * 8);
   });
   it("waits out a killed attempt's lease when it is Cloud Run's retry, then runs", async () => {
     process.env.CLOUD_RUN_TASK_ATTEMPT = "1";
