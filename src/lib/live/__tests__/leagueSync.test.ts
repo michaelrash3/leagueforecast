@@ -1043,18 +1043,18 @@ describe("what the review of 1.2 found", () => {
  * changed here, and the document's came back over it. These are the three sequences the fuzz
  * (`leagueSyncFuzz.test.ts`) reduced to, and the one way the cure could do harm.
  */
-describe("a write that landed unheard", () => {
-  /** A base keeper a closed page can no longer write to. */
-  const untilClosed = (bases: ReturnType<typeof memoryBases>, page: { open: boolean }) => ({
-    held: bases.held,
-    writes: 0,
-    read: bases.read,
-    write: (docId: string, known: Known) => {
-      if (page.open) bases.write(docId, known);
-    },
-    remove: bases.remove,
-  });
+/** A base keeper a closed page can no longer write to. */
+const untilClosed = (bases: ReturnType<typeof memoryBases>, page: { open: boolean }) => ({
+  held: bases.held,
+  writes: 0,
+  read: bases.read,
+  write: (docId: string, known: Known) => {
+    if (page.open) bases.write(docId, known);
+  },
+  remove: bases.remove,
+});
 
+describe("a write that landed unheard", () => {
   it("keeps a score cleared on the page opened next, when the last page's write landed after it closed", async () => {
     const cloud = memoryLeague();
     const bases = memoryBases();
@@ -1207,13 +1207,35 @@ describe("a write that landed unheard", () => {
 
 /*
  * What an independent review of 8af53e2 found, and what the fuzz found once it could see them
- * (`leagueSyncFuzz.test.ts`). Another device is the store's own `edit`.
+ * (`leagueSyncFuzz.test.ts`). Another device is the store's own `edit`, or a second `setup`.
  */
 describe("what the review of 8af53e2 found", () => {
   const shared = (parts: SeasonState = PARTS) => {
     const cloud = memoryLeague();
     cloud.put(DOC_ID, docOf(parts));
     return cloud;
+  };
+  /** A device whose page can be closed with a write on its way, and opened again from storage. */
+  const deviceOn = (cloud: ReturnType<typeof memoryLeague>, parts: SeasonState = PARTS) => {
+    const bases = memoryBases();
+    const open = (from: SeasonState) => {
+      const life = { open: true };
+      return { life, ...setup({ cloud, parts: from, bases: untilClosed(bases, life) }) };
+    };
+    let page = open(parts);
+    return {
+      get page() {
+        return page;
+      },
+      close: () => {
+        page.sync.stop();
+        page.life.open = false;
+      },
+      reopen: () => {
+        const left = page.stored.get("spring");
+        page = open(left ? { ...parts, ...left } : parts);
+      },
+    };
   };
   /** Every page lets go of its field, and every timer runs, until nothing more is owed. */
   const settleAll = async (pages: { sync: { settle: () => void } }[]) => {
@@ -1223,6 +1245,49 @@ describe("what the review of 8af53e2 found", () => {
       await settled();
     }
   };
+
+  it.each([
+    ["clear", {}],
+    ["correction", { g1: score("4", "4") }],
+  ])("leaves another device's %s of a score whose write landed unheard", async (_what, after) => {
+    const cloud = shared();
+    const a = deviceOn(cloud);
+    const b = setup({ cloud });
+    await settled();
+    // Entered, and the tab closed with the write on its way: it lands, and is never heard.
+    a.page.setLogs({ g1: score("3", "2") });
+    a.close();
+    await settled();
+    expect(b.seasons.get().season.logs).toEqual({ g1: score("3", "2") });
+    b.seasons.setSeason((prev) => ({ ...prev, logs: after }));
+    b.sync.settle();
+    await settled();
+    expect(b.cloudSeason().logs).toEqual(after);
+    // Opened again and nothing touched: the version heard is the one after the other device's.
+    a.reopen();
+    await settleAll([a.page, b]);
+    expect(b.cloudSeason().logs).toEqual(after);
+    expect(a.page.seasons.get().season.logs).toEqual(after);
+    expect(b.seasons.get().season.logs).toEqual(after);
+  });
+
+  it("leaves a correction heard after the answer was lost, no page having closed", async () => {
+    const cloud = shared();
+    const { setLogs, sync, seasons, cloudSeason } = setup({ cloud });
+    await settled();
+    cloud.hold();
+    setLogs({ g1: score("3", "2") });
+    cloud.loseAnswer("fails");
+    sync.settle();
+    await settled();
+    // Corrected elsewhere, and the listener ends before it has brought either write.
+    cloud.edit(DOC_ID, [{ path: ["logs", "g1"], value: score("4", "4") }]);
+    cloud.failWatch(DOC_ID, "unavailable");
+    cloud.release();
+    await settleAll([{ sync }]);
+    expect(cloudSeason().logs).toEqual({ g1: score("4", "4") });
+    expect(seasons.get().season.logs).toEqual({ g1: score("4", "4") });
+  });
 
   it("writes nothing back from an arrival taken in while a write is out", async () => {
     const parts = { ...PARTS, logs: { g2: score("1", "1") } };
@@ -1247,6 +1312,47 @@ describe("what the review of 8af53e2 found", () => {
     const ended = { g1: score("3", "2"), g2: score("2", "2") };
     expect(cloudSeason().logs).toEqual(ended);
     expect(seasons.get().season.logs).toEqual(ended);
+  });
+
+  it("sends a score whose write lost the race for its number, the version of that number heard", async () => {
+    const cloud = shared();
+    const { setLogs, sync, seasons, cloudSeason } = setup({ cloud });
+    await settled();
+    setLogs({ g1: score("3", "2") });
+    // Noted as the document's second write, which another device's then is; and no second try.
+    cloud.interfere(() => {
+      cloud.edit(DOC_ID, [{ path: ["logs", "g2"], value: score("5", "5") }]);
+      cloud.failNext("unavailable");
+    });
+    sync.settle();
+    await settled();
+    expect(cloudSeason().logs).toEqual({ g2: score("5", "5") });
+    // The second write is heard, and is not this device's: the score is still to send.
+    expect(seasons.get().season.logs).toEqual({ g1: score("3", "2"), g2: score("5", "5") });
+    await settleAll([{ sync }]);
+    expect(cloudSeason().logs).toEqual({ g1: score("3", "2"), g2: score("5", "5") });
+  });
+
+  it("takes the document's for a score whose write never landed, once only a later version is heard", async () => {
+    // The one case nothing tells from its opposite, pinned as it falls: this device's note says
+    // the score was sent as the second write, and the version it hears next is the third, without
+    // the score. A score that landed and was cleared elsewhere reads the same, and is the likelier
+    // (docs/data/cloud-league-and-edits.md, "A write that lands unheard").
+    const cloud = shared();
+    const a = deviceOn(cloud);
+    await settled();
+    a.page.setLogs({ g1: score("3", "2") });
+    cloud.interfere(() => {
+      cloud.edit(DOC_ID, [{ path: ["logs", "g2"], value: score("5", "5") }]);
+      cloud.failNext("unavailable");
+    });
+    a.close();
+    await settled();
+    cloud.edit(DOC_ID, [{ path: ["logs", "g2"], value: score("6", "6") }]);
+    a.reopen();
+    await settleAll([a.page]);
+    expect(a.page.cloudSeason().logs).toEqual({ g2: score("6", "6") });
+    expect(a.page.seasons.get().season.logs).toEqual({ g2: score("6", "6") });
   });
 });
 

@@ -9,6 +9,7 @@ import {
   LEAGUE_DOC_SCHEMA,
   seasonDocId,
   seasonToDoc,
+  type LeagueDoc,
   type LeagueDocChange,
 } from "./leagueDocs";
 
@@ -24,6 +25,9 @@ import {
  * scoring two games each keep both, and a game deleted on one device is not brought back by
  * another that never touched it.
  */
+
+/** The fields every write sets beside what it changes: when, as which write, at which layout. */
+const STAMPS = new Set(["updatedAt", "rev", "schema"]);
 
 /** The parts of a season the page edits. */
 export type SeasonParts = {
@@ -143,26 +147,64 @@ export const withChanges = (
 };
 
 /**
- * `known` with those of `changes` the document, `remote`, holds: what this device knew of the
- * document, with as much of a write of its own as the document shows to have landed.
+ * `known` with those of `changes` this device takes for landed, read off a version of the document
+ * past the number they would have landed as, `remote`, and the season on screen, `local`: what
+ * this device knew of the document, with as much of a write of its own as it may still call its
+ * own.
  *
- * For a write this device sent and never heard the end of (`tried`, in `leagueSync.ts`). A field
- * the document holds as the write left it is taken for the write's; one it holds otherwise is left
- * as it was known, and is then another device's change, or this device's still to send, as it
- * would be had the write never been tried.
+ * For a write this device sent and never heard the end of (`tried`, in `leagueSync.ts`), which is
+ * taken to have landed, since it was sent a moment after the document was read:
+ *
+ * - a field the document holds as the write left it is the write's;
+ * - a field the document holds otherwise, with the screen still as the write left it, is the
+ *   write's too, replaced since by another device: counted as known, the screen's value is no
+ *   change made here, and the document's stands. Left out, as it was at first, the screen's value
+ *   read as a change still to send, and a score that had landed unheard went back over the other
+ *   device's clear or correction of it, on every device;
+ * - a field both the document and the screen hold otherwise is left as it was known, and is then
+ *   another device's change, or this device's still to send, as it would be had the write never
+ *   been tried.
+ *
+ * What the presumption costs: a write that lost the race for its number, and was never read
+ * against the version of that number (`settleTried`), is taken for one that landed and was
+ * replaced, and what it carried is dropped from the screen. Nothing in the document tells the two
+ * apart, and the other way round every score cleared elsewhere after its tab closed came back
+ * (docs/data/cloud-league-and-edits.md, "A write that lands unheard").
  */
 export const withHeld = (
   known: SeasonSnapshot,
   changes: readonly LeagueDocChange[],
-  remote: SeasonSnapshot
+  remote: SeasonSnapshot,
+  local: SeasonSnapshot
 ): SeasonSnapshot => {
   const would = withChanges(known, changes);
   const moved = changesBetween(known, would);
   if (moved.length === 0) return known;
   const elsewhere = new Set(fieldsChanged(would, remote));
-  const held = moved.filter((change) => !elsewhere.has(change.path.join("/")));
+  const here = new Set(fieldsChanged(would, local));
+  const held = moved.filter((change) => {
+    const path = change.path.join("/");
+    return !elsewhere.has(path) || !here.has(path);
+  });
   if (held.length === moved.length) return would;
   return held.length === 0 ? known : withChanges(known, held);
+};
+
+/**
+ * Whether `remote`, the version of the document at exactly the number `changes` would have landed
+ * as, is that write: it holds every field as the write left it. One write lands at each number, so
+ * this is sure where `withHeld` presumes.
+ */
+export const holdsWrite = (
+  remote: SeasonSnapshot,
+  changes: readonly LeagueDocChange[]
+): boolean => {
+  // Field by field of the document itself, not as a season read back: read back, a score the
+  // write set for a game the version does not hold is dropped, and would count as held.
+  const doc = seasonToDoc(unsaved(remote));
+  const records = changes.filter((change) => !STAMPS.has(change.path[0] ?? ""));
+  const written = applyChanges(doc as unknown as Record<string, unknown>, records);
+  return docChanges(doc, written as unknown as LeagueDoc).length === 0;
 };
 
 /** The document fields another device changed between two versions: what the undo guard reads. */
