@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CLUB_SHEET_MARK,
   forgetClubSheetHistory,
@@ -131,6 +131,34 @@ describe("a club's sheet", () => {
     await settled();
     expect(screen.queryByRole("dialog")).toBeNull();
     // Given one when the Back landed, it sat over a page with no sheet on it.
+    expect(markedNow()).toBe(false);
+  });
+
+  /*
+   * A closed sheet's entry is stepped back off, not removed, so Forward lands on it. It kept the
+   * sheet's mark, and a page told to shut whatever sheet is open, with none open (League Standings
+   * does on a season replaced, `closeTeamData`), took the mark for a sheet's and stepped back.
+   */
+  it("leaves its entry unmarked, so a page with no sheet open steps back off nothing", async () => {
+    render(<Board />);
+    await userEvent.click(screen.getByRole("button", { name: "Open Aces" }));
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await settled();
+    act(() => window.history.forward());
+    await settled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(markedNow()).toBe(false);
+
+    const steppedBack = vi.spyOn(window.history, "back");
+    leftClubSheet();
+    expect(steppedBack).not.toHaveBeenCalled();
+    steppedBack.mockRestore();
+
+    // And a sheet opened on it adds an entry of its own, which Back closes it by.
+    await userEvent.click(screen.getByRole("button", { name: "Open Aces" }));
+    expect(markedNow()).toBe(true);
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(markedNow()).toBe(false);
   });
 

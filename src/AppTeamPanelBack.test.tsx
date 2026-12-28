@@ -177,4 +177,75 @@ describe("Back, over the League team panel", () => {
     await back();
     expect(window.location.search).toBe("?before=1");
   });
+
+  /*
+   * An address can name a team and draw no panel: a link to one the season no longer has, or has
+   * not yet. Whether a team opened then is owed an entry was asked of the address, which named a
+   * team, so it was written over the entry in place and Back left the app with the panel open.
+   */
+  it("adds an entry under a panel opened over an address naming a team the season has not", async () => {
+    window.history.replaceState(null, "", "/?tab=standings&view=league&team=GONE");
+    render(<App />);
+    await screen.findAllByRole("link", { name: "View stats for Aces" });
+    expect(panel()).toBeNull();
+
+    await openFromStandings("Aces");
+    expect(window.location.search).toBe("?tab=standings&view=league&team=A");
+    expect(marked()).toBe(true);
+    await back();
+    expect(panel()).toBeNull();
+    expect(window.location.search).toBe("?tab=standings&view=league&team=GONE");
+    await back();
+    expect(window.location.search).toBe("?before=1");
+  });
+
+  /*
+   * Close takes the team out of the panel's entry and steps back off it, which leaves that entry
+   * ahead, and Forward lands on it. It kept the panel's mark, so the next team opened there was
+   * taken to have its entry already and nothing wrote its address: the panel showed Bears over
+   * "?tab=standings&view=league", and a reload dropped it. The entry is left unmarked now, an
+   * entry like any other, and the team opened on it adds its own.
+   */
+  it("gives a team opened after Close and Forward its address, and Back closes it", async () => {
+    render(<App />);
+    const drawn = await openFromStandings("Aces");
+    await userEvent.click(within(drawn).getByRole("button", { name: "Close" }));
+    await settled();
+    act(() => window.history.forward());
+    await settled();
+    expect(panel()).toBeNull();
+    expect(marked()).toBe(false);
+
+    await openFromStandings("Bears");
+    expect(window.location.search).toBe("?tab=standings&view=league&team=B");
+    expect(marked()).toBe(true);
+    await back();
+    expect(panel()).toBeNull();
+    expect(window.location.search).toBe("?tab=standings&view=league");
+  });
+
+  it("writes a team over the panel's entry of a page loaded again on it, its own team gone", async () => {
+    const first = render(<App />);
+    await openFromStandings("Aces");
+    // A reload on the panel's entry, by when the season has lost the team it names.
+    first.unmount();
+    forgetClubSheetHistory();
+    saveTeams([
+      { id: "B", name: "Bears" },
+      { id: "C", name: "Cubs" },
+    ]);
+    saveMatchups([{ id: "g1", date: "10/1", away: "C", home: "B" }]);
+    render(<App />);
+    await screen.findAllByRole("link", { name: "View stats for Bears" });
+    expect(panel()).toBeNull();
+    expect(marked()).toBe(true);
+
+    await openFromStandings("Bears");
+    expect(window.location.search).toBe("?tab=standings&view=league&team=B");
+    await back();
+    expect(panel()).toBeNull();
+    expect(window.location.search).toBe("?tab=standings&view=league");
+    await back();
+    expect(window.location.search).toBe("?before=1");
+  });
 });

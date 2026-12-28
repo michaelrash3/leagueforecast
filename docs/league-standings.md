@@ -456,6 +456,16 @@ adds none: its team is in the entry the link made, and Back leaves as it left th
 link. So does another team opened from inside a panel, which is written over the
 entry the panel is on.
 
+A panel is open when the address names a team the season has, not whenever it
+names one. A link to a team since removed draws no panel, and a team opened over
+it adds its entry like any other; asked only whether the address named a team, it
+was written over the link's entry and Back left the app. The entry Close steps
+back off stays ahead, where Forward lands on it, and is left without its mark. With
+the mark kept, a team opened there was taken to have its entry already and its
+address was never written, so a reload dropped the panel, and a season replaced
+there with no panel open stepped back once more. `AppTeamPanelBack.test.tsx` and
+`ClubSheet.test.tsx` hold these.
+
 ## Games in playing order
 
 Every Team Rankings list of games is in the order the games are played: by day, then by start
