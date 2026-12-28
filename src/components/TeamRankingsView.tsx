@@ -1197,6 +1197,13 @@ export function TeamRankingsView({
       if (choices.length > 1) return renameChoiceRows(choices, everyGame, ageGroups);
     }
     const preview = renameScoutTeam(teamId, nextName, allKnown.teams, everyGame, ageGroups, intoId);
+    if (preview.stalePick) {
+      // The pool moved under the question. Nothing is folded into a club that was not picked.
+      showToast("That club no longer has this name. Type the name again to choose.", {
+        tone: "error",
+      });
+      return undefined;
+    }
     if (preview.mergedInto) {
       const moved = everyGame.filter(
         (game) => game.teamAId === teamId || game.teamBId === teamId

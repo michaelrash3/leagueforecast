@@ -748,6 +748,15 @@ describe("the clean-up commands", () => {
       ok: false,
       why: "refused",
     });
+    // And a year no page could be of: any whole number was taken, and made a page.
+    for (const year of [0, -2027, 1999, 2200, 20270])
+      expect(applyCommand(pool.read, { ...add, season: { ageLevel: 10, year } })).toEqual({
+        ok: false,
+        why: "refused",
+      });
+    expect(applyCommand(pool.read, { ...add, season: { ageLevel: 10, year: 2199 } })).toMatchObject(
+      { ok: true }
+    );
     pool.run(made.inverse);
     expect(stored(pool.parts)).toEqual(before);
     // Refused by the age and year and not by the id: a page of that age kept under another id, as
