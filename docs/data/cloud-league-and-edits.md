@@ -245,7 +245,14 @@ switch is gone, and `lf_live_league_v1` is no longer read.
   not typed in, and holds nothing back. A version heard while this device's own
   write is out waits until the write has said what number it landed as, so the
   write is never taken for another device's change and a change made on screen
-  meanwhile is not undone. A listener that fails is started again after 2 s, the
+  meanwhile is not undone. One that waited on a text box waits for the write
+  too: the write was planned from the season and the base as they stood when it
+  began, and is planned from them again if the document moves under it, so an
+  arrival taken in meanwhile read as a change made here back to what the season
+  had held, and was written back over a later change of another device's. And a
+  version older than one this device has already written past, which a slow
+  listener can bring late, is not laid over the screen at all: the next one
+  holds everything it did. A listener that fails is started again after 2 s, the
   page read-only and saying it is offline meanwhile.
 - **A write that lands unheard** is the case the write numbers alone miss. The
   tab closes with a write on its way, or the write reaches the cloud and its
@@ -253,22 +260,102 @@ switch is gone, and `lf_live_league_v1` is no longer read.
   document then holds a score this device sent and does not know to be its own.
   Cleared again here, the score was back at what the base held, which read as
   nothing changed here, and the document's came back over the clear (18 of 3,000
-  seeded runs of `leagueSyncFuzz.test.ts`, none after). So each write is noted
+  seeded runs of `leagueSyncFuzz.test.ts` as it then was, none after). So each write is noted
   before it goes, with the number it would land as, beside the base and kept with
-  it. A version heard at or past that number is read for the write: a field the
-  document holds as the write left it is this device's own, and one it holds
-  otherwise is as it would be had the write never been tried. A note is dropped
-  once a version at or past its number has been taken in, since a transaction
-  lands only on the version it read. It is made only where storage has just
-  taken the season as sent, for the reason a base is: a note of a score storage
-  never took would have the next page read the score's absence as cleared here.
-  Tried against the store in memory, which lands a write and loses its answer on
-  request; that the Firestore SDK does either of the two things that follow, and
-  that a closed tab's commit can still land, is read from how transactions work
-  and has not been made to happen against Firestore itself.
+  it, and every version read after, by the listener or by a transaction, is read
+  for the notes it holds. A note is dropped once a version at or past its number
+  has been taken in, since a transaction lands only on the version it read. It
+  is made only where storage has just taken the season as sent, for the reason a
+  base is: a note of a score storage never took would have the next page read
+  the score's absence as cleared here.
+  - **At the note's own number the version says for sure.** One write lands at
+    each number, so that version is this device's write or it is not
+    (`holdsWrite`): it is when it holds every field as the write left it and was
+    saved at the moment the write says it was (`updatedAt`, which every write
+    sets from its own device's clock). Then the write landed, and is counted
+    with the landed ones. If not, it lost the race for its number and never will
+    land: the note is dropped, and what it carried is a change still to send.
+    The moment is what tells two devices' writes that leave the same fields the
+    same, two clears of one score of which one landed. So a clear here that lost
+    to another device's clear, and was undone here before that was seen, is an
+    undo of a clear that never happened, and the other device's clear stands;
+    had this device's clear been the one to land, the undo would be the later
+    act, and would be sent.
+  - **Past the note's number the write is taken to have landed** (`withHeld`):
+    it was sent a moment after the document was read, and only another device's
+    write in that moment stops it. A field the document holds as the write left
+    it is this device's own. A field the document holds otherwise, with the
+    screen still as the write left it, was replaced since by another device, and
+    the document's stands. Before, such a field read as a change still to send:
+    a score entered, its tab closed with the write on its way, then cleared or
+    corrected on another device, went back over the clear or the correction on
+    every device the next time the first one opened, and a team's name the same.
+    A field both the document and the screen hold otherwise is as it would be
+    had the write never been tried. An order is held as written when the games
+    both hold are in the write's order, whatever was added or deleted since.
+  - **What cannot be told apart.** A note whose write never landed, first read
+    off a version past its number, reads exactly as one that landed and was
+    replaced: a score entered here and never landed leaves the document without
+    one, and so does a score that landed and was cleared elsewhere. It falls to
+    the document's, and the score entered here goes from the screen. For that to
+    be the wrong way, another device's write must land in the moment between
+    this device's read and its commit, and this device must then never read the
+    version of that number: the tab closes or the transaction fails there, and
+    the document is two writes on by the time it is next read. Falling the other
+    way brought back, with no coincidence at all, every score cleared or
+    corrected elsewhere after its tab had closed. Nothing in the document can
+    say which device wrote a field: the rules hold a season to the fields it
+    has.
+  - **The same change made on two devices apart** is the other limit, and is
+    left. A device that renames a team to what another device has just named it,
+    before it has taken that version in, holds a change of its own that it never
+    sends, the document having it already; changed again elsewhere, by a device
+    that had taken both in, the name meets that unsent change as one made beside
+    it, and this device's stands. The same holds for two devices moving the
+    games the same way (`mergedOrder` settles two reorders made apart toward the
+    document's). It takes the same value twice and a device that is behind, so
+    `leagueSyncFuzz.test.ts`, which enters every score and name once and claims
+    an order only where every device has taken the document's in, does not
+    judge it.
+
+  All of this is held by `leagueSyncFuzz.test.ts` and the tests each fault
+  reduced to (`leagueSync.test.ts`, "what the review of 8af53e2 found"). The fuzz
+  runs two or three devices through `startLeagueSync` itself, with a device
+  nobody is watching writing beside them, edits, blurs, reloads and lost
+  connections landing between a transaction's read and its write, and tabs
+  closed and left closed; then it requires that every device ends on the
+  document's season, and that an edit made where every screen, every device's
+  storage and the document agreed is what the season ends with, unless it was
+  edited again: scores, names, games being there, and the order. Run against the
+  code as 8af53e2 left it, 84 of its first 6,000 seeds failed (58 on the order,
+  18 on a score, 6 on a name, 2 on a game); none of seeds 1 to 60,000 does now.
+  Taken out of the code one at a time, each rule fails its own test there, and
+  seeds of the fuzz: the presumption past a note's number 21 of the first 6,000,
+  the reading at the number 3,091, the order as shown 63, the wait for a write
+  that is out 1 (seed 3923), a late version 3 of the first 30,000 (7358, 21923,
+  24227), and an order held through a game added 1 of 60,000 (47487). The
+  moment in `holdsWrite` fails only its test: a clear that lost its race and was
+  undone is a change made where two devices differed, which the fuzz takes for a
+  conflict either may win.
+  **The proof is against the store in memory** (`memoryLeague.ts`), which lands a
+  write and loses its answer on request and runs a plan again when the document
+  moved. That the Firestore SDK does either of the two things that follow a lost
+  answer, that a closed tab's commit can still land, and that a listener can
+  bring a version late, is read from how transactions and listeners work
+  (`leagueStore.ts`, `src/lib/cloud/`), and none of it has been made to happen
+  against Firestore itself.
+
 - **The base** a merge works from is the document as this device last took it
   in, with the write it was at, and this device's own writes that have landed
-  since, each with the write number it landed as (`leagueBase.ts`). An arrival
+  since, each with the write number it landed as (`leagueBase.ts`). A write is
+  counted as the screen had it, which for an order is not as it was sent: the
+  order sent is the merged one, with whatever another device moved that the
+  screen had not yet taken in, and counted as sent it read against the screen's
+  as one moved here since, so a game added here in the moment another device's
+  reorder landed put the old order back on every device (`asShown`; counted as
+  sent again, 63 of the fuzz's first 6,000 seeds fail). A note of a write tried
+  keeps both, the write as sent to know it by and the order as shown (`own`),
+  and a note an earlier build kept, with the one, is read as before. An arrival
   is placed by its number: a version at or past one of this device's writes
   holds it, one before it does not, so a value changed and changed back before
   the first write came back is still sent, and nothing of this device's is taken
