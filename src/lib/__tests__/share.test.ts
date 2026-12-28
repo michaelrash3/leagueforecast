@@ -5,6 +5,7 @@ import {
   MAX_SHARE_URL_PAYLOAD,
   buildShareUrl,
   buildShortShareUrl,
+  decodeRaw,
   decodeSnapshot,
   encodeSnapshot,
   packSnapshot,
@@ -82,6 +83,100 @@ describe("encode / decodeSnapshot", () => {
   it("rejects payloads above max share length", () => {
     const oversized = "a".repeat(MAX_SHARE_URL_PAYLOAD + 1);
     expect(decodeSnapshot(oversized)).toBeNull();
+  });
+});
+
+describe("a game's box score through a link", () => {
+  /*
+   * A log goes into a link as a row of values read back by their places, and every value past the
+   * seventh that was not there was dropped from the row, so the ones after it moved up a place: a
+   * game still being scored, with errors and walks typed, opened with the home errors as the
+   * away's, the away walks as the home errors, and so on down, and a final missing only its first
+   * error count the same way. Found by a review of #557; the row has been written this way since
+   * links were made compact, and a link made before this is as it was read then.
+   */
+  const base = {
+    awayRuns: "3",
+    awayHits: "5",
+    awayK: "4",
+    homeRuns: "2",
+    homeHits: "6",
+    homeK: "7",
+    innings: "4",
+  };
+  const through = (log: GameLog): GameLog | undefined =>
+    decodeSnapshot(
+      encodeSnapshot({
+        v: 1,
+        teams: [
+          { id: "A", name: "Aces" },
+          { id: "B", name: "Bears" },
+        ],
+        matchups: [{ id: "g1", date: "5/1", away: "A", home: "B" }],
+        logs: { g1: log },
+        settings: { ...DEFAULT_SETTINGS },
+      })
+    )?.logs.g1;
+
+  it.each<[string, GameLog]>([
+    [
+      "a game still being scored, with errors and walks",
+      {
+        ...base,
+        isFinal: false,
+        awayErrors: "1",
+        homeErrors: "2",
+        awayWalksAllowed: "3",
+        homeWalksAllowed: "4",
+      },
+    ],
+    ["a final with no away errors typed", { ...base, isFinal: true, homeErrors: "2" }],
+    [
+      "a game still being scored with one walk count",
+      { ...base, isFinal: false, homeWalksAllowed: "4" },
+    ],
+    [
+      "a final with the walks and not the errors",
+      { ...base, isFinal: true, awayWalksAllowed: "3", homeWalksAllowed: "4" },
+    ],
+    [
+      "a final with everything",
+      {
+        ...base,
+        isFinal: true,
+        awayErrors: "1",
+        homeErrors: "2",
+        awayWalksAllowed: "3",
+        homeWalksAllowed: "4",
+      },
+    ],
+    ["a final with the seven", { ...base, isFinal: true }],
+    ["a game still being scored with the seven", { ...base, isFinal: false }],
+  ])("is the one it was for %s", (_name, log) => {
+    expect(through(log)).toEqual(log);
+  });
+
+  it("is written no longer for a log with nothing missing, and ends at its last value", () => {
+    const row = (log: GameLog) => {
+      const encoded = encodeSnapshot({
+        v: 1,
+        teams: [],
+        matchups: [],
+        logs: { g1: log },
+        settings: { ...DEFAULT_SETTINGS },
+      });
+      return (JSON.parse(decodeRaw(encoded)) as { l: Record<string, unknown[]> }).l.g1;
+    };
+    expect(row({ ...base, isFinal: false })).toEqual(["3", "5", "4", "2", "6", "7", "4"]);
+    expect(row({ ...base, isFinal: true })).toEqual(["3", "5", "4", "2", "6", "7", "4", 1]);
+    expect(row({ ...base, isFinal: true, awayErrors: "1" })).toHaveLength(9);
+    // A value that is missing before one that is there holds its place.
+    expect(row({ ...base, isFinal: false, homeErrors: "2" })).toEqual([
+      ...["3", "5", "4", "2", "6", "7", "4"],
+      0,
+      null,
+      "2",
+    ]);
   });
 });
 
@@ -344,7 +439,9 @@ describe("a packed link", () => {
   /*
    * The point of packing. Measured 17 December 2026 in Node 24: 980 characters against 549,
    * 3,871 against 1,214, and 17,031 against 3,233. The bounds below leave room for another
-   * compressor's choices; the exact lengths are the browser's.
+   * compressor's choices; the exact lengths are the browser's. The demo's were taken again on
+   * 28 December 2026 at 3,898 against 1,217: its ten games still to be scored each carry a blank
+   * box score, and each now holds the place of its "not final" (`compactLog`).
    */
   it("is well under the plain link's length, and never over it", async () => {
     const lengths = async (season: SharedSnapshot) =>
@@ -354,7 +451,7 @@ describe("a packed link", () => {
     expect(smallPacked).toBeGreaterThan(0);
     expect(smallPacked).toBeLessThan(650);
     const [demoPlain, demoPacked] = await lengths(demoSeason());
-    expect(demoPlain).toBe(3871);
+    expect(demoPlain).toBe(3898);
     expect(demoPacked).toBeLessThan(1450);
     const [bigPlain, bigPacked] = await lengths(seasonOf(90));
     expect(bigPlain).toBe(17031);

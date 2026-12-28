@@ -636,11 +636,16 @@ browser, with an Undo, and takes the link out of the address either way.
 The payload is packed: the season's compact JSON, deflated by the browser's own
 `CompressionStream` and written in URL-safe base64 behind the mark `z1.`. Measured on the
 payload, plain against packed: 980 characters against 549 for four teams and four games,
-3,871 against 1,214 for the demo season, and 17,031 against 3,233 for ten teams' 90 games
+3,898 against 1,217 for the demo season, and 17,031 against 3,233 for ten teams' 90 games
 with full box scores. A payload may be 7,000 characters, which plain was passed by a season
 of that kind at 34 games (7,044), refused with a word to use a backup instead; packed, it
 holds up to 245 (6,921).
 
+- **A box score keeps its places.** A game's log is a row read back by place, and a value
+  missing before one that is there holds its place. Every missing one was dropped until
+  28 December 2026, which moved the rest up: a game still being scored, with errors and
+  walks typed, opened with each count one place early. A link made before then reads as
+  it was read then.
 - **Every link sent before 17 December 2026 still opens.** Those are plain, base64 from
   the first character, and a full stop is not in that alphabet, so the mark cannot be
   mistaken either way. A plain link is read as the app starts; a packed one is unpacked

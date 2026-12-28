@@ -36,6 +36,16 @@ export const MAX_SHARED_SEASON_BYTES = 262_144;
  */
 type CompactTeam = [id: string, name: string];
 type CompactMatchup = [id: string, date: string, away: string, home: string];
+/*
+ * A log as a row read back by place. The seven every log has, then the five it may not: the row
+ * ends at the last of those that is there, and one missing before it holds its place, as null, or
+ * as 0 for a game not final, which is the shorter to write and is in every game being scored.
+ * Every missing one used to be dropped wherever it stood, which moved the rest up a place: a game
+ * still being scored with its errors and walks typed opened with the home errors as the away's and
+ * each count after it one place early, and a final with no away errors the same way. Links made
+ * before that was put right read as they were read then, the scrambled ones included, since the
+ * row does not say which places it lost.
+ */
 type CompactGameLog = [
   awayRuns: string,
   awayHits: string,
@@ -44,12 +54,35 @@ type CompactGameLog = [
   homeHits: string,
   homeK: string,
   innings: string,
-  isFinal?: 1,
-  awayErrors?: string,
-  homeErrors?: string,
-  awayWalksAllowed?: string,
-  homeWalksAllowed?: string,
+  isFinal?: 1 | 0,
+  awayErrors?: string | null,
+  homeErrors?: string | null,
+  awayWalksAllowed?: string | null,
+  homeWalksAllowed?: string | null,
 ];
+
+/** The row of a log (`CompactGameLog`): its last places dropped while empty, none before them. */
+const compactLog = (log: GameLog): CompactGameLog => {
+  const optional = [
+    log.isFinal ? 1 : null,
+    log.awayErrors ?? null,
+    log.homeErrors ?? null,
+    log.awayWalksAllowed ?? null,
+    log.homeWalksAllowed ?? null,
+  ];
+  while (optional.length > 0 && optional[optional.length - 1] === null) optional.pop();
+  if (optional.length > 0 && optional[0] === null) optional[0] = 0;
+  return [
+    log.awayRuns,
+    log.awayHits,
+    log.awayK,
+    log.homeRuns,
+    log.homeHits,
+    log.homeK,
+    log.innings,
+    ...optional,
+  ] as CompactGameLog;
+};
 type CompactSnapshot = {
   v: 2;
   t: CompactTeam[];
@@ -96,25 +129,7 @@ const compactSnapshot = (snapshot: SharedSnapshot): CompactSnapshot => ({
   v: 2,
   t: snapshot.teams.map((team) => [team.id, team.name]),
   m: snapshot.matchups.map((matchup) => [matchup.id, matchup.date, matchup.away, matchup.home]),
-  l: Object.fromEntries(
-    Object.entries(snapshot.logs).map(([id, log]) => [
-      id,
-      [
-        log.awayRuns,
-        log.awayHits,
-        log.awayK,
-        log.homeRuns,
-        log.homeHits,
-        log.homeK,
-        log.innings,
-        log.isFinal ? 1 : undefined,
-        log.awayErrors,
-        log.homeErrors,
-        log.awayWalksAllowed,
-        log.homeWalksAllowed,
-      ].filter((value, index) => index < 7 || value !== undefined) as CompactGameLog,
-    ])
-  ),
+  l: Object.fromEntries(Object.entries(snapshot.logs).map(([id, log]) => [id, compactLog(log)])),
   s: snapshot.settings,
 });
 
@@ -143,10 +158,11 @@ const expandCompactSnapshot = (parsed: CompactSnapshot): SharedSnapshot | null =
         innings: String(log[6] ?? "6"),
         isFinal: log[7] === 1,
       };
-      if (log.length > 8) expanded.awayErrors = String(log[8] ?? "");
-      if (log.length > 9) expanded.homeErrors = String(log[9] ?? "");
-      if (log.length > 10) expanded.awayWalksAllowed = String(log[10] ?? "");
-      if (log.length > 11) expanded.homeWalksAllowed = String(log[11] ?? "");
+      // A place held empty (null) is a value the log did not have, not an empty one.
+      if (log[8] != null) expanded.awayErrors = String(log[8]);
+      if (log[9] != null) expanded.homeErrors = String(log[9]);
+      if (log[10] != null) expanded.awayWalksAllowed = String(log[10]);
+      if (log[11] != null) expanded.homeWalksAllowed = String(log[11]);
       return [id, expanded];
     })
   );
@@ -291,7 +307,7 @@ export const buildShareUrl = (baseUrl: string, snapshot: SharedSnapshot, ui: Sha
  * link it replaces. Rejects, as `buildShareUrl` throws, for a season too large for either.
  *
  * Measured on the payload, plain against packed: 980 characters against 549 for four teams and
- * four games, 3,871 against 1,214 for the demo season (8 teams, 28 games, 18 played), and 17,031
+ * four games, 3,898 against 1,217 for the demo season (8 teams, 28 games, 18 played), and 17,031
  * against 3,233 for ten teams' 90 games with full box scores and a CSV import's game ids. The last
  * was past the 7,000 a link may be, as every such season of 34 games or more was, and could not be
  * shared at all; one of that kind now fits up to 245 games (6,921). Packing the 90 took about a
