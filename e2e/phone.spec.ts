@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixedDay";
 
 /**
  * The Forecast tab on a phone, where the postseason is entered before the Schedule has it.

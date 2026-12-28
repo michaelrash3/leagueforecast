@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixedDay";
 
 /**
  * The one path everything else depends on, driven through a real browser: a season loads, a
