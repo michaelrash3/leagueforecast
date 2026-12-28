@@ -40,8 +40,9 @@ import type { LeagueRemote, LeagueStore } from "./leagueStore";
  *   one higher (`rev`).
  * - **Arrivals** are laid over the season on screen as it stands, unsent changes included, with the
  *   same merge (`leagueLive.ts`). One that would change the screen while a field is being typed in
- *   waits until the page lets go of it, so nothing changes under the cursor; one that changes
- *   nothing on screen, such as this device's own write coming back, is taken in at once.
+ *   waits until the page lets go of it, so nothing changes under the cursor, and until no write is
+ *   out (`takeHeld`); one that changes nothing on screen, such as this device's own write coming
+ *   back, is taken in at once.
  * - **What changed here** is the season on screen, as it reads back (`readBack`), against what this
  *   device knows the document holds: the version it last took in (the base), with its own writes
  *   that have landed since (`Landed`). An arrival is placed by its write number: one at or before
@@ -458,13 +459,24 @@ export const startLeagueSync = ({
     takeIn(watch, theirs, read.rev);
   };
 
-  const settleWatch = (watch: Watch) => {
+  /**
+   * Takes in the arrival that waited for the page to let go of a field, once it has. Never while a
+   * write is out: the write was planned from the season and the base as they stood when it began,
+   * and is planned again from them if the document moves under it. With the base moved meanwhile
+   * to the arrival, and the season it was planned from not, the arrival read as a change made here
+   * back to what the season held, and was written back over a later change of another device's.
+   * It is taken in when the write has had its answer (`flush`).
+   */
+  const takeHeld = (watch: Watch) => {
     const held = watch.held;
-    if (held && !editing()) {
-      watch.held = null;
-      // Taken in already, or passed by a later version taken in: nothing more to lay over.
-      if (held.rev > watch.baseRev) takeIn(watch, held.season, held.rev);
-    }
+    if (!held || watch.flushing || editing()) return;
+    watch.held = null;
+    // Taken in already, or passed by a later version taken in: nothing more to lay over.
+    if (held.rev > watch.baseRev) takeIn(watch, held.season, held.rev);
+  };
+
+  const settleWatch = (watch: Watch) => {
+    takeHeld(watch);
     void flush(watch);
   };
 
@@ -556,6 +568,7 @@ export const startLeagueSync = ({
       const pending = watch.pending;
       watch.pending = null;
       if (pending) heard(watch, pending.remote, pending.fromServer);
+      takeHeld(watch);
       if (watch.again) {
         watch.again = false;
         void flush(watch);

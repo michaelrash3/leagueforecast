@@ -1206,6 +1206,51 @@ describe("a write that landed unheard", () => {
 });
 
 /*
+ * What an independent review of 8af53e2 found, and what the fuzz found once it could see them
+ * (`leagueSyncFuzz.test.ts`). Another device is the store's own `edit`.
+ */
+describe("what the review of 8af53e2 found", () => {
+  const shared = (parts: SeasonState = PARTS) => {
+    const cloud = memoryLeague();
+    cloud.put(DOC_ID, docOf(parts));
+    return cloud;
+  };
+  /** Every page lets go of its field, and every timer runs, until nothing more is owed. */
+  const settleAll = async (pages: { sync: { settle: () => void } }[]) => {
+    for (let round = 0; round < 6; round += 1) {
+      for (const page of pages) page.sync.settle();
+      await vi.advanceTimersByTimeAsync(70_000);
+      await settled();
+    }
+  };
+
+  it("writes nothing back from an arrival taken in while a write is out", async () => {
+    const parts = { ...PARTS, logs: { g2: score("1", "1") } };
+    const cloud = shared(parts);
+    const { setLogs, sync, seasons, typing, cloudSeason } = setup({ cloud, parts });
+    await settled();
+    // Another device's 5-5 waits on the field being typed in.
+    typing.now = true;
+    cloud.edit(DOC_ID, [{ path: ["logs", "g2"], value: score("5", "5") }]);
+    await settled();
+    setLogs({ g1: score("3", "2") });
+    // The write goes on the idle timer; before it commits the other device corrects g2 again,
+    // and the page lets go of the field.
+    cloud.interfere(() => {
+      cloud.edit(DOC_ID, [{ path: ["logs", "g2"], value: score("2", "2") }]);
+      typing.now = false;
+      sync.settle();
+    });
+    await vi.advanceTimersByTimeAsync(700);
+    await settled();
+    await settleAll([{ sync }]);
+    const ended = { g1: score("3", "2"), g2: score("2", "2") };
+    expect(cloudSeason().logs).toEqual(ended);
+    expect(seasons.get().season.logs).toEqual(ended);
+  });
+});
+
+/*
  * A whole-browser restore while League is kept live (`applyFullBackup`, then the page opening the
  * restored active season). Storage holds the backup's seasons; what the live store held of the
  * season it watched is what the restore replaced.
