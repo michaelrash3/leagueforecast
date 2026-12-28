@@ -570,7 +570,11 @@ places read the stored order and no longer do:
 
 `boardOrder.test.ts` builds every board of the fixture from the roster and the games shuffled, each
 and both, with their weeks and rank lines, and once from a year of more clubs than the sample, and
-holds them to the boards the fixture's own order gives, to the last digit.
+holds them to the boards the fixture's own order gives, to the last digit. The sample itself is not
+those boards' to hold: a board's web is read off the fit's games, already in the fit's order, so the
+old sample put back leaves every board the same. `fitOrder.test.ts` holds it, on games handed over
+shuffled, and holds each arm of the games' order and the table of one page built without the
+pages, which no caller in the app asks for and no board test reaches.
 
 A board's week was not the same until 28 December 2026 (board rules 15), though rules 14 said the
 whole board was. The Weekly reads the pool's games rather than the fit's, and left three ties to

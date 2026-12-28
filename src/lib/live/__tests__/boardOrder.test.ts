@@ -29,6 +29,15 @@ import { BUILDS_EVERY_BOARD } from "./budgets";
  * the same in any order while the week still left three ties to the order of the games. They are
  * held twice below: on the fixture of seed 2, which holds one, and on a small pool made to hold
  * all three exactly.
+ *
+ * What these boards cannot hold is the sample a web's typical is read from (`opponentWeb.ts`,
+ * `WEB_SAMPLE`). A board's web is read off the fit's games, which are in the fit's order before
+ * the web sees them, so a sample drawn in the order the games first name the clubs is the same
+ * sample however the pool is stored: with the old stride put back every test here passes, the
+ * 1,100-a-page one too (tried on 28 December 2026). The sample is held by `fitOrder.test.ts`,
+ * which hands `opponentWeb` its games shuffled and fails on that stride. The 1,100-a-page test
+ * holds the rest of what a year past the sample goes through, the listing of clubs last by a
+ * line read off a sample among it.
  */
 
 const shuffled = <T>(items: readonly T[], seed: number): T[] => {
@@ -86,6 +95,8 @@ describe("a pool stored in another order", BUILDS_EVERY_BOARD, () => {
   it("builds the same boards from a year of more clubs than a web's typical is read from", () => {
     const { fixture, build } = boardsOf(1100, false);
     // This year's fit names more clubs than the sample, so its line is read off a sample of them.
+    // Which clubs the sample takes is not this test's to hold (above): the fit's games reach the
+    // web already in order.
     const named = new Set(
       scoutRatingGames(
         "ag_10u_2027",
