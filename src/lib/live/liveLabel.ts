@@ -23,8 +23,8 @@ const heardOn = (heardAt: string, today: string): string | null => {
  * - Read from what this device kept, the network not having answered, or cut off since: offline,
  *   as of when the server last vouched for it; or still checking.
  * - Built before changes this device has not saved, or before the copy's latest; and for the
- *   latter, by when the boards update again, where the rebuild job has put its next run off and
- *   said until when (`boardsWait.ts`).
+ *   latter, when the next rebuild is queued for, where the rebuild job has put its next run off
+ *   and said until when (`boardsWait.ts`).
  * - Built by rules other than this build's.
  * - Built for an earlier day than the reader's: yesterday's, or a date's.
  *

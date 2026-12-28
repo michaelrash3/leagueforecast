@@ -868,13 +868,32 @@ the latest changes" and nothing of how long, since the time was only on the cont
 document, which no browser reads, and in the nightly's log. The job now writes it beside
 the views as well, in `live/boardsWait` (`boardsWait.ts`: the time its next run is queued
 for, why, and when it said so), which the rules let members get as they get the meta.
-While the board on screen is behind the copy, the page reads that one document each time
-the server answers for the meta, and the label says "boards update again by 12:01 AM
-tomorrow": the time alone for one that ends today, the day for a month's. "By", since
-anything that publishes sooner ends the wait sooner, and the board is then not behind and
-the label says nothing of it. The document is never cleared: a time that has passed says
-nothing either. A deferral lifted early by a raised cap leaves its time on the label for
-the minute or two until that rebuild publishes.
+While the board on screen is behind the copy, the label says "next rebuild queued for
+12:01 AM tomorrow": the time alone for one that ends today, the day for a month's. That
+is what the time is, the start of the next run. It said "boards update again by" the
+time, which that run cannot meet: its boards come a rebuild later, and nothing in the
+code knows how long one takes. Anything that publishes sooner ends the wait sooner, and
+the board is then not behind and the label says nothing of it. The document is never
+cleared: a time that has passed says nothing either. A deferral lifted early by a raised
+cap leaves its time on the label for the minute or two until that rebuild publishes.
+
+The page reads that one document when the board falls behind and each time the server
+answers for the meta (`useBoardsWait`). That alone left an open page without it: a job
+defers minutes after the save that left the board behind, and a deferral writes this
+document and the job's own and never the meta, so a page opened before the deferral never
+showed the wait, and a second deferral never replaced the first. No watch is kept on the
+document and it is not asked for on a round, since each read is paid for and the owner is
+the one reader. The page asks at the few moments an answer can have changed: three
+minutes after the board fell behind (`BOARDS_WAIT_AFTER_MS`: an edit's two-minute window,
+its five seconds' settle, the job's twenty to start, and the rest for the queue and the
+launcher, from the code's own numbers and not from a timed run); three minutes after a
+wait's time has passed, for the run queued for it putting itself off again; and when the
+page is looked at again, never while it is hidden. An answer that says what the last did
+sets nothing going. A job that defers later than that (its budget used up mid-run, or one
+a pull's saves started, which gather for twenty-five minutes) is found at the next look
+or the next answer for the meta. The label also drew its time only when something else
+drew the page, so "5:10 PM" stood after 5:10 for as long as nothing did: a timer now
+draws the page as the time passes, and is cleared with the page.
 
 The Firebase workflow deploys this job before its launcher, using the existing image
 repository, project and `live-runner` account. Job-specific execution permission is granted

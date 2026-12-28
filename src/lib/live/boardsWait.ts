@@ -21,8 +21,27 @@ import type { LiveReader } from "./viewStore";
  * that has passed says nothing, and a board that has caught up is not behind, whatever is written.
  * A deferral lifted early, the owner having raised a cap, leaves its time on the label for the
  * minute or two until that rebuild publishes.
+ *
+ * The time is when the next run is queued for (`until`), which is when that run starts, not when
+ * its boards are published: those come a rebuild later, and nothing here knows how long one takes.
+ * So the label says what the time is, and promises no board by it (`boardsWaitWords`).
  */
 export const BOARDS_WAIT_FORMAT = 1;
+
+/**
+ * How long after a save, or after a wait's time has passed, a page asks whether the job has said
+ * it waits (`useBoardsWait`): three minutes. Nothing tells a page that the job deferred, since a
+ * deferral writes this document and the job's own and never the meta the page watches, so the page
+ * asks once, when a job its save started has had time to. That is, from the code and not from a
+ * run that was timed: an edit's task is queued for the end of its two-minute window and five
+ * seconds more (`REBUILD_WINDOW_S`, `REBUILD_SETTLE_S`), so up to 125 s after the save; the job it
+ * launches takes the 20 s its metering counts to start (`REBUILD_STARTUP_S`) and writes a refused
+ * reserve at once; the 35 s left are for the queue and the launcher's reads. A run queued for a
+ * time starts at it, so the same three minutes cover that run putting itself off again. A job
+ * that defers later (its budget used up mid-run), or one started by a pull's saves, which gather
+ * for twenty-five minutes, is found the next time the page is looked at or the meta is heard.
+ */
+export const BOARDS_WAIT_AFTER_MS = 180_000;
 
 /** What the job writes: when its next rebuild is queued for, why it waits, and when it said so. */
 export const boardsWaitFields = (why: string, until: Date, now: Date): Record<string, unknown> => ({
@@ -76,8 +95,9 @@ export const readBoardsWait = async (
 /**
  * The wait in the label's words, on the reader's own clock, or null once it is over: the time for
  * one that ends today, the time "tomorrow" for the usual one (a day's budget, back at New York's
- * midnight), and the day for one further off (a month's). "By", not "at": anything that publishes
- * sooner ends it sooner.
+ * midnight), and the day for one further off (a month's). It says what `until` is, the time the
+ * next rebuild is queued for. It said "boards update again by" that time, which that rebuild cannot
+ * meet, starting then and publishing when it is done.
  */
 export const boardsWaitWords = (until: string, now: Date): string | null => {
   const ends = new Date(until);
@@ -85,7 +105,11 @@ export const boardsWaitWords = (until: string, now: Date): string | null => {
   const today = todayIsoDay(now);
   const day = todayIsoDay(ends);
   const time = ends.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  if (day === today) return `boards update again by ${time}`;
-  if (day === shiftIsoDay(today, 1)) return `boards update again by ${time} tomorrow`;
-  return `boards update again by ${formatIsoDayShort(day)}`;
+  return `next rebuild queued for ${
+    day === today
+      ? time
+      : day === shiftIsoDay(today, 1)
+        ? `${time} tomorrow`
+        : formatIsoDayShort(day)
+  }`;
 };
