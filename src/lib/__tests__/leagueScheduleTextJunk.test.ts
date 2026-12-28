@@ -97,3 +97,36 @@ describe("a league paste's asides are never a team", () => {
     });
   });
 });
+
+describe("a league paste's names are not taken for its asides", () => {
+  it.each<[string, string, LeaguePasteRow]>([
+    [
+      "a division three ages wide",
+      "9/12 Smithtown 10-12 All Stars @ Rockets 6-5",
+      row("Smithtown 10-12 All Stars", "Rockets", [6, 5]),
+    ],
+    [
+      "a teenage division",
+      "9/12 Comets @ Babe Ruth 13-15 Blue",
+      row("Comets", "Babe Ruth 13-15 Blue"),
+    ],
+  ])("keeps %s on a side's name", (_name, line, expected) => {
+    // Each was a score left in a name, and its line was handed back as skipped.
+    expect(read([line])).toEqual({ rows: [expected], skipped: [] });
+  });
+
+  it("reads the game the reviewer's paste holds", () => {
+    expect(
+      parseLeagueSchedule("4/10 Smithtown 10-12 All Stars @ Rockets 6-5", SQUAD, "2027-03-01").rows
+    ).toHaveLength(1);
+  });
+
+  it("keeps a score from its own cell off the home side's name", () => {
+    // Where the away side ends in its division, the score after the home side was taken for the
+    // home side's own and put back on it: a team called "Storm 6-5", and a game with no result.
+    expect(read(["Date,Game,Score", "9/12,Cal Ripken 13-15 at Storm,6-5 (F/6)"])).toEqual({
+      rows: [row("Cal Ripken 13-15", "Storm", [6, 5])],
+      skipped: [],
+    });
+  });
+});

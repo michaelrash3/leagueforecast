@@ -232,3 +232,301 @@ describe("a pasted schedule's asides are never a team", () => {
     });
   });
 });
+
+/**
+ * What the reader above was taught took too much with it: each paste here was read right before
+ * asides were passed over, and came in wrong, or not at all, once they were. The names are the
+ * point, a wrong one being a new team in the pool; the dates and scores are pinned beside them.
+ */
+describe("a pasted schedule's names are not taken for its asides", () => {
+  it.each<[string, string[]]>([
+    [
+      "tabs",
+      ["Sat 8/22\tStorm\t6:00 PM\tRiverside Park", "Sun 8/23\tAmbush\t1:00 PM\tLegion Field"],
+    ],
+    ["commas", ["Sat 8/22,Storm,6:00 PM,Riverside Park", "Sun 8/23,Ambush,1:00 PM,Legion Field"]],
+  ])("reads a day written with its weekday as the day, not the team, between %s", (_name, rows) => {
+    // With the start passed over, the three cells left were an opponent and two scores, and every
+    // row was a game against its own day.
+    expect(read(rows)).toEqual({ games: [game("Storm"), game("Ambush")], skipped: [] });
+    expect(read(["2026", ...rows])).toEqual({
+      games: [game("Storm", "2026-08-22"), game("Ambush", "2026-08-23")],
+      skipped: [],
+    });
+  });
+
+  it("reads a day with its weekday in a Date column", () => {
+    expect(
+      read([
+        "Date\tOpponent\tResult",
+        "Sat 8/22/2026\tStorm\tW 6-5",
+        "Sun. 8/23/2026\tAmbush\tL 2-3",
+      ])
+    ).toEqual({
+      games: [game("Storm", "2026-08-22", [6, 5]), game("Ambush", "2026-08-23", [2, 3])],
+      skipped: [],
+    });
+  });
+
+  it("keeps a headed row's columns where its day holds a comma", () => {
+    // The day was put back together before the header was asked which commas were its own: the Day
+    // column was lost and the row was a game against "Sat, Aug 22, Storm,", and a game's number
+    // after the day was the day's year.
+    expect(
+      read([
+        "2026",
+        "Day, Date, Opponent, Result",
+        "Sat, Aug 22, Storm, W 6-5",
+        "Sun, Aug 23, Ambush, L 2-3",
+      ])
+    ).toEqual({
+      games: [game("Storm", "2026-08-22", [6, 5]), game("Ambush", "2026-08-23", [2, 3])],
+      skipped: [],
+    });
+    expect(
+      read([
+        "2026",
+        "Date,Game,Opponent,Result",
+        "Aug 22,1004,Storm,W 6-5",
+        '"Aug 23, 2026",1005,Ambush,L 2-3',
+      ])
+    ).toEqual({
+      games: [game("Storm", "2026-08-22", [6, 5]), game("Ambush", "2026-08-23", [2, 3])],
+      skipped: [],
+    });
+    // A day's own comma is still its own where the header has one column for it.
+    expect(read(["Date,Opponent,Result", "Aug 22, 2026,Storm,W 6-5"])).toEqual({
+      games: [game("Storm", "2026-08-22", [6, 5])],
+      skipped: [],
+    });
+    // Nor is the first cell that could be a name the opponent, where the header has fewer columns
+    // than the commas make.
+    expect(read(["Date,Site,Opponent,Result", "Aug 22, 2026,Smithtown HS,Storm,W 6-5"])).toEqual({
+      games: [game("Storm", "2026-08-22", [6, 5])],
+      skipped: [],
+    });
+    // A header under a line that was read whole is still asked.
+    expect(
+      read([
+        "Sat, 8/15/2026 vs. Wolves",
+        "Day, Date, Opponent, Result",
+        "Sat, Aug 22, Storm, W 6-5",
+      ])
+    ).toEqual({
+      games: [game("Wolves", "2026-08-15"), game("Storm", undefined, [6, 5])],
+      skipped: [],
+    });
+    // And a name that starts like a month is a name: "Mayhem 2" was the second of May, no column
+    // fitted, and the row was read as a line.
+    expect(read(["2026", "Day, Date, Opp, Final", "Sunday, Jun 7, Mayhem 2, W 8-6"])).toEqual({
+      games: [game("Mayhem 2", "2026-06-07", [8, 6])],
+      skipped: [],
+    });
+  });
+
+  it("dates a table by its Date column where a Day column comes first", () => {
+    expect(read(["Day\tDate\tOpponent\tResult", "Sat\t8/22/2026\tStorm\tW 6-5"])).toEqual({
+      games: [game("Storm", "2026-08-22", [6, 5])],
+      skipped: [],
+    });
+  });
+
+  it("keeps an age division, a season and a record on a name", () => {
+    // Only two ages a year apart were let through, so the divisions most leagues play in were each
+    // a score left in the name, and the line was handed back as skipped.
+    expect(parseScheduleText("8/22/2026 vs. Babe Ruth 13-15 Blue W 6-5", TODAY)).toEqual({
+      games: [{ teamB: "Babe Ruth 13-15 Blue", date: "2026-08-22", scoreA: 6, scoreB: 5 }],
+      skipped: [],
+    });
+    expect(
+      read([
+        "8/23/2026 vs. Cal Ripken 8-10 Red",
+        "8/24/2026 @ Smithtown 10-12 All Stars L 2-3",
+        "8/25/2026 vs. Storm 2025-26 W 4-1",
+        "8/26/2026 vs. Storm (10-2) W 6-5",
+        "8/27/2026 vs. Legion 13-18 Gold",
+        "8/28/2026 vs. Ambush 25-26 W 3-2",
+        "August 29, 2026 vs. Babe Ruth 13-15 Blue W 6-5",
+      ])
+    ).toEqual({
+      games: [
+        game("Cal Ripken 8-10 Red", "2026-08-23"),
+        game("Smithtown 10-12 All Stars", "2026-08-24", [2, 3]),
+        game("Storm 2025-26", "2026-08-25", [4, 1]),
+        game("Storm (10-2)", "2026-08-26", [6, 5]),
+        game("Legion 13-18 Gold", "2026-08-27"),
+        game("Ambush 25-26", "2026-08-28", [3, 2]),
+        game("Babe Ruth 13-15 Blue", "2026-08-29", [6, 5]),
+      ],
+      skipped: [],
+    });
+  });
+
+  it("still hands back a name with a score left in it", () => {
+    // No division is as wide as 9-17 or 5-9, and none runs backwards.
+    const lines = [
+      "8/22/2026 vs. Storm 9-17 in 8",
+      "8/23/2026 vs. Storm 6-5 in 8",
+      "8/24/2026 vs. Storm 5-9 in 8",
+    ];
+    expect(read(lines)).toEqual({ games: [], skipped: lines });
+  });
+
+  it("reads a name like that from its cell", () => {
+    // Its row was sent to be read as a line, which could not be: skipped under a header, and with
+    // none a game against "8/22/2026,Babe Ruth 13-15 Blue,".
+    const rows = [
+      "8/22/2026,Babe Ruth 13-15 Blue,W 6-5",
+      "8/23/2026,Storm (10-2),",
+      "8/24/2026,Storm 2025-26,L 1-2",
+    ];
+    const games = [
+      game("Babe Ruth 13-15 Blue", "2026-08-22", [6, 5]),
+      game("Storm (10-2)", "2026-08-23"),
+      game("Storm 2025-26", "2026-08-24", [1, 2]),
+    ];
+    expect(read(["Date,Opponent,Result", ...rows])).toEqual({ games, skipped: [] });
+    expect(read(rows)).toEqual({ games, skipped: [] });
+  });
+
+  it("reads as a line what its day's comma cut before a name like that", () => {
+    // The second "cell" starts with the day's year, and a division in it is no sign it is a cell.
+    expect(
+      read(["Sat Aug 22, 2026 Babe Ruth 13-15 Blue W 6-5", "Sun Aug 23, 2026 Storm 2025-26"])
+    ).toEqual({
+      games: [
+        game("Babe Ruth 13-15 Blue", "2026-08-22", [6, 5]),
+        game("Storm 2025-26", "2026-08-23"),
+      ],
+      skipped: [],
+    });
+  });
+
+  it("leaves a state's two letters after the start on a name with no marker", () => {
+    expect(
+      read([
+        "8/22/2026 6:00 PM CT Bulldogs W 6-5",
+        "8/23/2026 6:00 PM MT Rebels",
+        "8/24/2026 6:00 PM PT Cruisers",
+        "8/25/2026 6:00 PM ET Baseball",
+      ])
+    ).toEqual({
+      games: [
+        game("CT Bulldogs", "2026-08-22", [6, 5]),
+        game("MT Rebels", "2026-08-23"),
+        game("PT Cruisers", "2026-08-24"),
+        game("ET Baseball", "2026-08-25"),
+      ],
+      skipped: [],
+    });
+    // Before the marker they are the zone, as are three letters and letters in brackets anywhere.
+    expect(
+      read([
+        "8/26/2026 6:00 PM CT vs. Bulldogs W 6-5",
+        "8/27/2026 6:00 PM CT Game 2 vs. Bulldogs",
+        "8/28/2026 6:00 PM EDT Bulldogs",
+        "8/29/2026 6:00 PM (CT) Bulldogs",
+        "8/30/2026 6:00 PM CT",
+      ])
+    ).toEqual({
+      games: [
+        game("Bulldogs", "2026-08-26", [6, 5]),
+        game("Bulldogs", "2026-08-27"),
+        game("Bulldogs", "2026-08-28"),
+        game("Bulldogs", "2026-08-29"),
+      ],
+      skipped: ["8/30/2026 6:00 PM CT"],
+    });
+  });
+
+  it("leaves a game's number that starts a name with no marker", () => {
+    expect(
+      read([
+        "8/22/2026 Game 7 Baseball W 6-5",
+        "8/23/2026 Game 2: Storm W 6-5",
+        "8/24/2026 Game 1 vs. Storm",
+        "8/25/2026 Game 1 Comets vs Rockets 4-2",
+      ])
+    ).toEqual({
+      games: [
+        game("Game 7 Baseball", "2026-08-22", [6, 5]),
+        game("Storm", "2026-08-23", [6, 5]),
+        game("Storm", "2026-08-24"),
+        game("Rockets", "2026-08-25", [4, 2], "Comets"),
+      ],
+      skipped: [],
+    });
+  });
+
+  it("reads a place after 'at' as part of the one name", () => {
+    // Taken for two sides, it was a game between Storm and a team called Riverside Park, neither
+    // of them the team whose schedule it is.
+    expect(read(["8/22/2026 Storm at Riverside Park", "8/23/2026 Comets @ Rockets 6-5"])).toEqual({
+      games: [
+        game("Storm at Riverside Park", "2026-08-22"),
+        game("Rockets", "2026-08-23", [6, 5], "Comets"),
+      ],
+      skipped: [],
+    });
+  });
+
+  it("hands back a line with a day, a start and a result and no opponent", () => {
+    // With the start passed over the day was the last thing left, and so the opponent.
+    const lines = [
+      "8/30/2026 6:00 PM W 6-5",
+      "Aug 30 6:00 PM W 6-5",
+      "Sat 30 6:00 PM W 6-5",
+      "Sat 6:00 PM W 6-5",
+    ];
+    expect(read(["August 2026", ...lines])).toEqual({ games: [], skipped: lines });
+    // Nor is the result's letter the opponent, nor the day of the month in a row's first cell, nor
+    // a day written with dashes a division on a name.
+    const rows = ["Sat,T 4-4,Diamond B,6 PM", "SAT 30,6-5", "9-12-26,T 4-4,Field 3"];
+    for (const row of rows) {
+      expect(read(["August 2026", row])).toEqual({ games: [], skipped: [row] });
+    }
+    // After a marker a number is a team's name.
+    expect(read(["8/30/2026 vs. 316 W 6-5"])).toEqual({
+      games: [game("316", "2026-08-30", [6, 5])],
+      skipped: [],
+    });
+  });
+
+  it("reads a line whose weekday has a comma before a day in numbers", () => {
+    // The comma made two cells of it, the weekday was passed over, and one cell lays out no table:
+    // every line of a schedule written this way was handed back as skipped.
+    expect(
+      read([
+        "Sat, 9/19/2026 6:00 PM @ Wolves L11-3",
+        "Sun, 9/20/2026 vs. Comets W 4-2",
+        "Sat, 9/26/2026 Storm",
+      ])
+    ).toEqual({
+      games: [
+        game("Wolves", "2026-09-19", [3, 11]),
+        game("Comets", "2026-09-20", [4, 2]),
+        game("Storm", "2026-09-26"),
+      ],
+      skipped: [],
+    });
+  });
+
+  it("lays a table out by a first row that has no day", () => {
+    // An empty first cell is the day's; a weekday alone stands where the day would be; and a first
+    // cell with its marker is the opponent, whatever follows it.
+    expect(read(["\tStorm\tRiverside Park", "8/23/2026\tAmbush\tLegion Field"])).toEqual({
+      games: [game("Storm"), game("Ambush", "2026-08-23")],
+      skipped: [],
+    });
+    expect(read(["Sat\tStorm\tW 6-5", "8/23/2026\tAmbush\tL 2-3"])).toEqual({
+      games: [game("Storm", undefined, [6, 5]), game("Ambush", "2026-08-23", [2, 3])],
+      skipped: [],
+    });
+    expect(
+      read(["Thu,vs. Velocirabbits,6 PM,3,,Away", "8/23/2026,@ Falcons,6:00 PM,6,6,Home"])
+    ).toEqual({
+      games: [game("Velocirabbits"), game("Falcons", "2026-08-23", [6, 6])],
+      skipped: [],
+    });
+  });
+});
