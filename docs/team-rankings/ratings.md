@@ -572,6 +572,16 @@ places read the stored order and no longer do:
 and both, with their weeks and rank lines, and once from a year of more clubs than the sample, and
 holds them to the boards the fixture's own order gives, to the last digit.
 
+A board's week was not the same until 28 December 2026 (board rules 15), though rules 14 said the
+whole board was. The Weekly reads the pool's games rather than the fit's, and left three ties to
+the order they are stored in: which of two games of one day with no start a streak reads last,
+which three of several upsets of one chance on one day are named, and which of two games ahead
+level on the odds, the places and the day. The fixture those boards were held on (seed 7) has no
+such tie, so its weeks agreed in every order; the 60-clubs-a-page fixture of seed 2 has one, and
+shuffled gave a club of last fall's 10U board a streak of 5 against 6. The ties are settled inside
+`theWeekly` (docs/data/views.md, "The Weekly"), and the test holds that fixture too, and a small
+pool made to hold all three. No row moved; a week holding a tie can, so the rules were raised.
+
 What moved: the leagues are found in another walk, so nearly every rating moved a little. On the
 fixture's 28 boards 3,943 of 3,957 shown ratings moved, half by less than 0.0005 runs, nine in ten
 by less than 0.0075, one in a hundred by more than 0.065 and the furthest by 0.55; 283 places

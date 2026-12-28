@@ -9,6 +9,7 @@ import {
   type ScoutRankingRow,
   type SeasonSegment,
 } from "./teamRankings";
+import { byCodeUnit } from "./teamRankings/fitOrder";
 
 /*
  * The Weekly (docs/data/views.md, "The Weekly"): a page's week, read off its board and its games.
@@ -17,6 +18,16 @@ import {
  * page's own club. A device works it out from its pool; a published board carries it
  * (`BoardView.weekly`), worked out where the board is built from the games the build already holds,
  * so a member's Rankings tab reads nothing more than its board.
+ *
+ * The same games give the same week in whatever order they are handed over. Until board rules 15
+ * three ties were left to that order, and so to the order a pool happened to be stored in: two
+ * games of one day that no start tells apart, in a streak; upsets of one chance on one day, which
+ * the floor under a chance (`MATCHUP_PROBABILITY_FLOOR`) makes of every rout the ratings called;
+ * and two games ahead as near even between clubs as high. On the 60-clubs-a-page fixture of seed 2
+ * the games shuffled gave one club of last fall's 10U board a streak of 5 where the fixture's own
+ * order gave it 6. Each tie is now settled by what the games and the board themselves say, here
+ * rather than by a sort where the week is asked for, so that no caller can hand over an order
+ * that decides one.
  */
 
 /** The days a week looks back over, ending yesterday, and forward over, starting today. */
@@ -57,8 +68,9 @@ export type WeeklyGame = {
   /**
    * Its start, for the card to say beside its day, in whole minutes since 1970 (`startMinutes`) as
    * the other lists a phone reads carry one (a club card's `t`, a Games list's `times`); left out
-   * where the game has none, which the card says as the day alone. It plays no part in which game
-   * is picked, so a week is the one it was before the start was carried, the start aside.
+   * where the game has none, which the card says as the day alone. It picks between games only
+   * where they tie on the odds, the two places and the day, as a doubleheader's two do: the earlier
+   * start is the game ahead, and a game with none comes after the day's timed ones (`byStart`).
    */
   start?: number;
 };
@@ -140,7 +152,12 @@ export const theWeekly = (
   );
   const page = pool.filter((game) => game.ageGroupId === pageId);
 
-  // The least likely first, and a result both schedules hold is one upset.
+  /*
+   * A result both schedules hold is one upset. Its two copies can name the sides the other way
+   * round, and a chance read from the other bench is not the same number to its last bits (at the
+   * floor 0.08 from the winner's own, 0.07999999999999996 as one less the loser's 0.92), so the
+   * lower of the two is kept, whichever copy is read first.
+   */
   const upsets = new Map<string, WeeklyUpset>();
   for (const game of page) {
     if (game.date === undefined || game.date < since || game.date >= today) continue;
@@ -156,11 +173,26 @@ export const theWeekly = (
       chance,
     };
     const key = [upset.winnerId, upset.loserId, upset.date, upset.winnerRuns, upset.loserRuns];
-    upsets.set(key.join("|"), upset);
+    const held = upsets.get(key.join("|"));
+    if (held === undefined || chance < held.chance) upsets.set(key.join("|"), upset);
   }
 
-  let ahead: WeeklyGame | null = null;
-  let nearest = { far: Infinity, pair: Infinity };
+  /*
+   * The game ahead: nearest even first; on a tie of that, the higher pair; on a tie of both, the
+   * sooner day, then the earlier start, and last the two clubs' ids, which is every word the card
+   * says of a game, so two games this leaves level are the same game to a reader.
+   */
+  type Ahead = { far: number; pair: number; game: WeeklyGame };
+  // A game with no start after the day's timed ones, as a day's games are listed (`byStart`).
+  const startOf = ({ game }: Ahead): number => game.start ?? Infinity;
+  const sooner = (x: Ahead, y: Ahead): number =>
+    x.far - y.far ||
+    x.pair - y.pair ||
+    byCodeUnit(x.game.date, y.game.date) ||
+    (startOf(x) === startOf(y) ? 0 : startOf(x) < startOf(y) ? -1 : 1) ||
+    byCodeUnit(x.game.teamAId, y.game.teamAId) ||
+    byCodeUnit(x.game.teamBId, y.game.teamBId);
+  let nearest: Ahead | null = null;
   for (const game of page) {
     if (game.date === undefined || game.date < today || game.date >= until) continue;
     if (isScoutGamePlayed(game) || game.excluded === true || game.countedElsewhere === true)
@@ -171,26 +203,20 @@ export const theWeekly = (
     if (placeOf(a) > MARQUEE_WITHIN || placeOf(b) > MARQUEE_WITHIN) continue;
     const odds = previewMatchup(a, b);
     if (odds.unconnected) continue;
-    // Nearest even first; on a tie of that, the higher pair; on a tie of both, the sooner.
-    const far = Math.abs(odds.winProb - 0.5);
-    const pair = placeOf(a) + placeOf(b);
-    const nearer =
-      far < nearest.far ||
-      (far === nearest.far &&
-        (pair < nearest.pair ||
-          (pair === nearest.pair && ahead !== null && game.date < ahead.date)));
-    if (nearer) {
-      nearest = { far, pair };
-      const start = startMinutes(game.startTs);
-      ahead = {
+    const start = startMinutes(game.startTs);
+    const candidate: Ahead = {
+      far: Math.abs(odds.winProb - 0.5),
+      pair: placeOf(a) + placeOf(b),
+      game: {
         teamAId: a.teamId,
         teamBId: b.teamId,
         date: game.date,
         chanceA: odds.winProb,
         margin: odds.projectedMargin,
         ...(start === undefined ? {} : { start }),
-      };
-    }
+      },
+    };
+    if (nearest === null || sooner(candidate, nearest) < 0) nearest = candidate;
   }
 
   /*
@@ -214,28 +240,57 @@ export const theWeekly = (
      * Oldest first, so a club's latest game is its last, in playing order (`byGameTime`) as its
      * form line reads it. A sort of its own read starts as text and put a game with no start
      * first in its day, so a day's second game listed with no time came before the first.
+     *
+     * Two games of one day that no start tells apart have no playing order to read. A game the
+     * club did not win is read as the later of them, so a run is never counted through a loss
+     * that may have ended it: a club that lost and won on one such day and has won five since is
+     * on five, not six. The loop below reads nothing of a game but whether the club won it, so
+     * two games this leaves level count the same either way round.
      */
-    list.sort(byGameTime);
+    const won = (game: ScoutGame): boolean => {
+      const { own, opponent } = ownScore(game, teamId);
+      return own > opponent;
+    };
+    list.sort((a, b) => byGameTime(a, b) || Number(won(b)) - Number(won(a)));
     let wins = 0;
     for (let at = list.length - 1; at >= 0; at -= 1) {
-      const game = list[at]!;
       // Its own schedule's word, as its record on the board reads it.
-      const { own, opponent } = ownScore(game, teamId);
-      if (own <= opponent) break;
+      if (!won(list[at]!)) break;
       wins += 1;
     }
     if (wins >= STREAK_LEAST) streaks.push({ teamId, wins });
   }
 
+  /*
+   * The least likely upset first, then the latest. Upsets level on both, as every one at the
+   * floor on one day is, go by the board: the higher the club beaten the sooner, then the lower
+   * the club that beat it, which is the order a chance free of its floor would put most of them
+   * in. Last by the result itself, winner, loser and score, of which no two upsets here are the
+   * same (the key above), so nothing is left to the order the games came in.
+   */
+  const placeOfClub = (teamId: string): number => placeOf(byId.get(teamId)!);
+  const result = (upset: WeeklyUpset): string =>
+    [upset.winnerId, upset.loserId, upset.winnerRuns, upset.loserRuns].join("|");
   return {
     asOf: shiftIsoDay(today, -1),
     upsets: [...upsets.values()]
-      .sort((x, y) => x.chance - y.chance || y.date.localeCompare(x.date))
+      .sort(
+        (x, y) =>
+          x.chance - y.chance ||
+          byCodeUnit(y.date, x.date) ||
+          placeOfClub(x.loserId) - placeOfClub(y.loserId) ||
+          placeOfClub(y.winnerId) - placeOfClub(x.winnerId) ||
+          byCodeUnit(result(x), result(y))
+      )
       .slice(0, UPSETS_SHOWN),
-    ahead,
+    ahead: nearest?.game ?? null,
+    // The longest first, then the higher club; two clubs of one place, should rows hold any, by id.
     streaks: streaks
       .sort(
-        (x, y) => y.wins - x.wins || placeOf(byId.get(x.teamId)!) - placeOf(byId.get(y.teamId)!)
+        (x, y) =>
+          y.wins - x.wins ||
+          placeOfClub(x.teamId) - placeOfClub(y.teamId) ||
+          byCodeUnit(x.teamId, y.teamId)
       )
       .slice(0, STREAKS_SHOWN),
   };

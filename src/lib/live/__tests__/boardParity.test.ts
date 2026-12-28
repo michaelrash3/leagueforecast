@@ -893,6 +893,11 @@ describe("the boards a server builds", BUILDS_EVERY_BOARD, () => {
      * schedule they stand in (`componentId`) by another of its clubs, a piece being named after
      * the club the joining of its games ends on, which the order they are read in decides. So the
      * two pins below are re-taken for that name alone, from 8c77277e and 5279835f.
+     * 15 settles the ties a board's week left to the order its games are stored in (`theWeekly`):
+     * which of two untimed games of a day a streak reads last, which upsets of one chance are
+     * named, and which of two level games ahead. It moves no row, and these pins read rows alone,
+     * so its steady boards are 14's; this fixture's weeks hold no such tie and are 14's as well,
+     * to the digit (`boardOrder.test.ts` holds a pool whose weeks do move).
      */
     const RULES_PINS: Record<number, string> = {
       1: "a2c59173",
@@ -909,6 +914,7 @@ describe("the boards a server builds", BUILDS_EVERY_BOARD, () => {
       12: "eac43e77",
       13: "eac43e77",
       14: "08566ed3",
+      15: "08566ed3",
     };
     expect(fingerprint(steady(builtBoards(stored())))).toBe(RULES_PINS[BOARD_RULES]);
     starts.off = true;

@@ -193,24 +193,36 @@ feature ideas that day, and says more of the week than the moves (`theWeekly.ts`
 - the upset of the week, and up to two more: a result in the seven days before today whose
   winner the board's ratings gave less than a quarter of a chance, as the page's odds read a
   matchup (`previewMatchup`), least likely first. A tie, a game that does not count, a club
-  with no row and two clubs nothing compares are none, and a game both schedules list is one;
+  with no row and two clubs nothing compares are none, and a game both schedules list is one.
+  Upsets of one chance on one day, as every one at the floor under a chance is, go by the board:
+  the higher club beaten first, then the lower club that beat it;
 - the game of the week ahead: of the games still to play in the next seven days between two
   clubs of the board's top 50, the one whose odds are nearest even, the higher pair on a tie.
   Since 1 November 2026 it says its start beside its day, in the reader's own time ("Sat, Oct 31
   · 9:30 AM", `dayAndTime`, as the rest of Team Rankings says one), and a game with no start its
   day alone. The week carries the start on the game (`WeeklyGame.start`), in whole
-  minutes since 1970 as a club card's `t` and a Games list's `times` do, and a start plays no part
-  in which game is picked. A build from before it reads the game's other fields by name and passes
-  over the start, so it raised neither the boards' shape nor their rules: it goes on each published
-  board with the boards' next rebuild or the night's, which builds every board again for a new
-  day, rather than with a republish after the deploy that would read the whole cloud copy;
+  minutes since 1970 as a club card's `t` and a Games list's `times` do. A start picks between
+  games only where they are level on the odds, the two places and the day, as the two of a
+  doubleheader are: the earlier start is the week's. A build from before the start reads the
+  game's other fields by name and passes over it, so carrying it raised neither the boards' shape
+  nor their rules: it went on each published board with the boards' next rebuild or the night's,
+  which builds every board again for a new day, rather than with a republish after the deploy
+  that would read the whole cloud copy;
 - the winning streaks still running, five wins or more, the three longest: each club's games
   of the board's half that count, in playing order as its form line reads them (`byGameTime`, a
   game with no start after the day's timed ones; its own sort put that game first, and a day's
   second game listed with no time cut the run after it short), read back from its latest until
-  one it did not win;
+  one it did not win. Of two games of one day that no start tells apart, the one it did not win
+  is read as the later, so a run is never counted through a loss that may have ended it;
 - the page's own club's week: its record in the week's games that count, on any page of its
   rating pool, and its best win by the beaten club's place.
+
+Those three ties were left to the order the games came in until board rules 15 (28 December
+2026), and so to the order a pool happened to be stored in: the same pool could name another
+streak, another three upsets or the later game of a doubleheader. They are settled inside
+`theWeekly`, by what the games and the board say, so the same games give the same week from
+either caller in any order (`theWeekly.test.ts`, each tie in every order of its games;
+`boardOrder.test.ts`, whole boards).
 
 The odds are the board's ratings now, after the week's games, so an upset reads a shade less
 unlikely than it was before it was played. A device works the week out from its pool; a

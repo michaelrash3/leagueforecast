@@ -683,7 +683,7 @@ describe("what League Standings asks of Team Rankings, for a device that holds n
           ],
           "kind": "league.bridge",
         },
-        "rules": "1.14",
+        "rules": "1.15",
       }
     `);
   });

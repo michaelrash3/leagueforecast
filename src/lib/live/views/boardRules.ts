@@ -79,5 +79,15 @@
  * rating moves a little and some places with it. On the fixture's 28 boards, 3,943 of 3,957 shown
  * ratings moved, half by less than 0.0005 runs, nine in ten by less than 0.0075 and the furthest by
  * 0.55; 283 places moved, none by more than five, and no board's first ten clubs changed.
+ * 15: a board's week (`theWeekly`) is the same from the same games in whatever order they are
+ * stored, which 14 said of a whole board and did not make so of its week: the week reads the
+ * pool's games, not the fit's, and left three ties to their order. Of two games of one day that no
+ * start tells apart, a streak reads the one not won as the later, so a run is never counted through
+ * a loss that may have ended it; upsets of one chance on one day, as every one at the floor is, go
+ * by the board, the higher club beaten first and then the lower club that beat it; and of two
+ * games ahead level on the odds, the places and the day, the earlier start is the week's. No
+ * rating, row or order moves. A week holding such a tie can: on the 60-clubs-a-page fixture of
+ * seed 2 one club of one board reads a streak of 5 where its stored order gave 6, and the
+ * 300-a-page fixture, which holds none, moved in no week of its 28 boards.
  */
-export const BOARD_RULES = 14;
+export const BOARD_RULES = 15;
