@@ -1211,6 +1211,13 @@ describe("a write that landed unheard", () => {
  */
 describe("what the review of 8af53e2 found", () => {
   const ids = (season: { matchups: readonly Matchup[] }) => season.matchups.map((one) => one.id);
+  /** The games put in `order`, one not yet held added where it is named. */
+  const moved =
+    (order: string[], added: Matchup[] = []) =>
+    (prev: SeasonState) => ({
+      ...prev,
+      matchups: order.flatMap((id) => [...prev.matchups, ...added].filter((one) => one.id === id)),
+    });
   const shared = (parts: SeasonState = PARTS) => {
     const cloud = memoryLeague();
     cloud.put(DOC_ID, docOf(parts));
@@ -1394,10 +1401,6 @@ describe("what the review of 8af53e2 found", () => {
     const a = setup({ cloud });
     const b = setup({ cloud });
     await settled();
-    const moved = (order: string[]) => (prev: SeasonState) => ({
-      ...prev,
-      matchups: order.flatMap((id) => prev.matchups.filter((one) => one.id === id)),
-    });
     // Moved here, and the answer lost; the listener is slow to bring anything.
     cloud.hold();
     a.seasons.setSeason(moved(["g2", "Row 3", "g1"]));
@@ -1419,6 +1422,98 @@ describe("what the review of 8af53e2 found", () => {
     expect(ids(b.cloudSeason())).toEqual(["Row 3", "g1", "g2", "g4"]);
     expect(ids(a.seasons.get().season)).toEqual(["Row 3", "g1", "g2", "g4"]);
     expect(ids(b.seasons.get().season)).toEqual(["Row 3", "g1", "g2", "g4"]);
+  });
+
+  it("keeps a game where it was put among the others before its first write, on one device alone", async () => {
+    const cloud = shared();
+    const { sync, seasons, cloudSeason } = setup({ cloud });
+    await settled();
+    // Added and moved up the list in one go. The merge puts a game one side added after the games
+    // both hold, so the first write leaves it last, and the place it was given goes in a second.
+    seasons.setSeason(moved(["g1", "g4", "g2", "Row 3"], [game("g4", "B", "D")]));
+    sync.settle();
+    await settled();
+    expect(ids(cloudSeason())).toEqual(["g1", "g2", "Row 3", "g4"]);
+    await settleAll([{ sync }]);
+    expect(ids(cloudSeason())).toEqual(["g1", "g4", "g2", "Row 3"]);
+    expect(ids(seasons.get().season)).toEqual(["g1", "g4", "g2", "Row 3"]);
+  });
+
+  it("keeps a reorder made before a write came back that had left a game added here last", async () => {
+    const cloud = shared();
+    const { sync, seasons, cloudSeason } = setup({ cloud });
+    await settled();
+    // A game added and moved up the list; the listener is slow to bring the write back.
+    cloud.hold();
+    seasons.setSeason(moved(["g1", "g4", "g2", "Row 3"], [game("g4", "B", "D")]));
+    sync.settle();
+    await settled();
+    expect(ids(cloudSeason())).toEqual(["g1", "g2", "Row 3", "g4"]);
+    // Moved again, and only then is the write heard: no other device has moved anything.
+    seasons.setSeason(moved(["g4", "g2", "Row 3", "g1"]));
+    cloud.release();
+    await settleAll([{ sync }]);
+    expect(ids(cloudSeason())).toEqual(["g4", "g2", "Row 3", "g1"]);
+    expect(ids(seasons.get().season)).toEqual(["g4", "g2", "Row 3", "g1"]);
+  });
+
+  it("keeps a reorder made on a page opened with the last page's write on its way, a game added on each side", async () => {
+    const cloud = shared();
+    const a = deviceOn(cloud);
+    const b = setup({ cloud });
+    await settled();
+    // A game added elsewhere, which the page here is slow to hear of; one added here, and the tab
+    // closed and opened again with the write on its way.
+    cloud.hold();
+    b.seasons.setSeason(moved(["g1", "g2", "Row 3", "g5"], [game("g5", "A", "D")]));
+    b.sync.settle();
+    await settled();
+    a.page.seasons.setSeason(moved(["g1", "g2", "Row 3", "g4"], [game("g4", "B", "D")]));
+    a.close();
+    a.reopen();
+    await settled();
+    // The page opened hears the version its last write was planned on, and not yet the write.
+    expect(ids(a.page.seasons.get().season)).toEqual(["g1", "g2", "Row 3", "g5", "g4"]);
+    a.page.seasons.setSeason(moved(["g2", "Row 3", "g5", "g4", "g1"]));
+    cloud.release();
+    await settleAll([a.page, b]);
+    expect(ids(b.cloudSeason())).toEqual(["g2", "Row 3", "g5", "g4", "g1"]);
+    expect(ids(a.page.seasons.get().season)).toEqual(["g2", "Row 3", "g5", "g4", "g1"]);
+    expect(ids(b.seasons.get().season)).toEqual(["g2", "Row 3", "g5", "g4", "g1"]);
+  });
+
+  it("leaves a reorder made elsewhere after a write of the last page's that carried another's, the version it was planned on taken in since", async () => {
+    const cloud = shared();
+    const a = deviceOn(cloud);
+    const b = setup({ cloud });
+    await settled();
+    // Moved elsewhere, which the page here is slow to hear of; a game added here, and the tab
+    // closed and opened again with the write on its way: it carries the other device's order.
+    cloud.hold();
+    b.seasons.setSeason(moved(["Row 3", "g1", "g2"]));
+    b.sync.settle();
+    await settled();
+    a.page.seasons.setSeason(moved(["g1", "g2", "Row 3", "g4"], [game("g4", "B", "D")]));
+    a.close();
+    a.reopen();
+    await settled();
+    expect(ids(a.page.seasons.get().season)).toEqual(["Row 3", "g1", "g2", "g4"]);
+    // Moved back elsewhere. The page here hears neither write, and reads the document only for a
+    // write of its own.
+    b.seasons.setSeason(moved(["g1", "g2", "Row 3"]));
+    b.sync.settle();
+    await settled();
+    expect(ids(b.cloudSeason())).toEqual(["g1", "g2", "Row 3", "g4"]);
+    a.page.setLogs({ g1: score("3", "2") });
+    a.page.sync.settle();
+    await settled();
+    expect(ids(b.cloudSeason())).toEqual(["g1", "g2", "Row 3", "g4"]);
+    cloud.release();
+    await settleAll([a.page, b]);
+    expect(ids(b.cloudSeason())).toEqual(["g1", "g2", "Row 3", "g4"]);
+    expect(b.cloudSeason().logs).toEqual({ g1: score("3", "2") });
+    expect(ids(a.page.seasons.get().season)).toEqual(["g1", "g2", "Row 3", "g4"]);
+    expect(ids(b.seasons.get().season)).toEqual(["g1", "g2", "Row 3", "g4"]);
   });
 
   it("lays no version older than its own write over what was changed here since", async () => {

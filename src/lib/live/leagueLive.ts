@@ -149,30 +149,6 @@ export const withChanges = (
   return read.ok ? unsaved(read.season) : season;
 };
 
-/**
- * `changes`, a write planned from the season on screen, `local`, as this device counts it among
- * what it knows the document holds: with the orders of the teams and the games as the screen had
- * them. The same list where the write carried neither.
- *
- * An order is written whole, and the one written is the merged one: the screen's with whatever
- * another device moved or added that the screen had not yet taken in. Counted as written, that
- * order read against the screen's as one the screen had moved since, and the next write put the
- * screen's back: a game added here, sent in the moment another device's reorder landed, undid the
- * reorder on every device. Counted as the screen had it, the document's order is the other
- * device's change, and is taken in.
- */
-export const asShown = (changes: LeagueDocChange[], local: SeasonSnapshot): LeagueDocChange[] => {
-  if (!changes.some((change) => ORDERS.has(change.path[0] ?? ""))) return changes;
-  const shown = seasonToDoc(unsaved(local));
-  return changes.map((change) =>
-    change.path[0] === "order"
-      ? { path: change.path, value: shown.order }
-      : change.path[0] === "teamOrder"
-        ? { path: change.path, value: shown.teamOrder }
-        : change
-  );
-};
-
 /** Whether the records two lists share are in two orders. */
 const reordered = (a: readonly { id: string }[], b: readonly { id: string }[]): boolean => {
   const shared = (list: readonly { id: string }[], other: readonly { id: string }[]) => {
@@ -180,6 +156,63 @@ const reordered = (a: readonly { id: string }[], b: readonly { id: string }[]): 
     return list.flatMap((one) => (ids.has(one.id) ? [one.id] : [])).join("\n");
   };
   return shared(a, b) !== shared(b, a);
+};
+
+/**
+ * Whether another device moved the records all three versions of a list hold, as the merge itself
+ * asks it of a list (`mergedOrder`): `remote` against `base`, among the records `local` has too.
+ */
+const movedElsewhere = <T extends { id: string }>(
+  base: readonly T[],
+  local: readonly T[],
+  remote: readonly T[]
+): boolean => {
+  const here = new Set(local.map((one) => one.id));
+  return reordered(
+    base.filter((one) => here.has(one.id)),
+    remote
+  );
+};
+
+/**
+ * `changes`, a write planned from the season on screen, `local`, over the document as it stood,
+ * `remote`, as this device counts it among what it knows the document holds (`known`, before the
+ * write): with an order another device had moved as the screen had it, not as it was sent. The
+ * same list where the write carried no such order.
+ *
+ * An order is written whole, and the one written is the merged one. Where another device had
+ * moved the list, that is the other device's order, which the screen has not yet taken in: counted
+ * as written, it read against the screen's as one the screen had moved since, and the next write
+ * put the screen's back. A game added here, sent in the moment another device's reorder landed,
+ * undid the reorder on every device. Counted as the screen had it, the document's order is the
+ * other device's change, and is taken in.
+ *
+ * Only there. Where no other device had moved the list, the order sent is this device's own, and
+ * differs from the screen's only where the merge places a record its own way: a game added here
+ * goes after the games both hold, wherever the screen has it. Counted as the screen had it, that
+ * difference read as another device's move when the write came back, and a reorder made on screen
+ * meanwhile, being then one of two made apart, lost to the document's. Counted as sent, the
+ * screen's order is a change made here, as it is.
+ */
+export const asShown = (
+  changes: LeagueDocChange[],
+  known: SeasonSnapshot | null,
+  local: SeasonSnapshot,
+  remote: SeasonSnapshot
+): LeagueDocChange[] => {
+  if (!known) return changes;
+  let shown: LeagueDoc | null = null;
+  const counted = changes.map((change) => {
+    const field = change.path[0];
+    const moved =
+      field === "order"
+        ? movedElsewhere(known.matchups, local.matchups, remote.matchups)
+        : field === "teamOrder" && movedElsewhere(known.teams, local.teams, remote.teams);
+    if (!moved) return change;
+    shown ??= seasonToDoc(unsaved(local));
+    return { path: change.path, value: field === "order" ? shown.order : shown.teamOrder };
+  });
+  return counted.some((change, index) => change !== changes[index]) ? counted : changes;
 };
 
 /**

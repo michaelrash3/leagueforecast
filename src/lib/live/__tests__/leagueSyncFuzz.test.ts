@@ -311,6 +311,19 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
     const held = [...sides(), ...taken].map((side) => (side ? valueOf(thing, side) : null));
     return held.every((one) => one === held[0]);
   };
+  /*
+   * Whether a device has an order of its own still to send without having moved anything: a game
+   * the document does not hold, which it added or is bringing back with a score, in front of one
+   * the document does. The merge puts such a game last in the write that carries it, and where the
+   * device had it goes as an order in the write after (`asShown`, in `leagueLive.ts`): beside a
+   * reorder made elsewhere meanwhile, that is two orders made apart.
+   */
+  const placing = (device: Device): boolean => {
+    const inDoc = new Set(inDocument().matchups.map((one) => one.id));
+    const side = device.shut ? device.stored() : device.page.seasons.get().season;
+    const first = side.matchups.findIndex((one) => !inDoc.has(one.id));
+    return first >= 0 && side.matchups.slice(first).some((one) => inDoc.has(one.id));
+  };
   /**
    * Notes `thing` given `value` by `by`, before the edit is made, so the sides are as they were.
    * Whether a game is there hangs on its score too (`leagueMerge.ts`: a deletion loses to an edit,
@@ -326,7 +339,11 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
         among: new Set([by]),
         agreedOn: valueOf(thing, inDocument()),
       });
-    else if (claim?.by === by) claim.value = value;
+    else if (
+      claim?.by === by &&
+      !(thing === "order" && all.some((one) => one.name !== by && placing(one)))
+    )
+      claim.value = value;
     else if (claim?.value !== value) claims.delete(thing);
     else {
       // Two devices leaving it the same: it stands, and is neither's to go on changing alone.

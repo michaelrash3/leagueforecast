@@ -434,8 +434,10 @@ export const startLeagueSync = ({
     watch.baseRev = rev;
     watch.landed = watch.landed.filter((one) => one.rev > rev);
     // A write tried at or before this number landed in this version or never will: a transaction
-    // lands only on the version it read, and the document is past that one now.
-    watch.tried = watch.tried.filter((one) => one.rev > rev);
+    // lands only on the version it read, and the document is past that one now. One tried past it
+    // was planned on this very version, which the screen now holds, another device's order with
+    // it: from here the write is counted as it was sent, not as a screen that is no more had it.
+    watch.tried = watch.tried.flatMap(({ own: _shown, ...one }) => (one.rev > rev ? [one] : []));
     if (shown) {
       const merged = layOver(mergeBase, local, theirs);
       if (!sameSeason(merged, local)) seasons.apply(keepParts(open.season, partsOf(merged)));
@@ -587,7 +589,7 @@ export const startLeagueSync = ({
         const merged = layOver(mergeBase, local, theirs);
         const changes = writesFor(theirs, read.rev, merged, savedAt, read.schema);
         if (changes.length === 0) return { write: null, result: { kind: "none" } };
-        const own = asShown(changes, local);
+        const own = asShown(changes, mergeBase, local, theirs);
         if (noted) {
           watch.tried = [
             ...watch.tried,
