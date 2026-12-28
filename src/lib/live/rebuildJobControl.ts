@@ -27,7 +27,7 @@ type Control = {
   deferredUntil?: string;
   heartbeatAt?: string;
   detail?: string;
-  /** The last owner a claim took the job over from, its lease run out (`claim`, `lapsedOwner`). */
+  /** The last owner the job was taken over from, its lease run out (`lapsedFrom`, `lapsedOwner`). */
   lapsed?: unknown;
 };
 
@@ -50,6 +50,18 @@ export const lapsedOwner = (control: { lapsed?: unknown }): LapsedOwner | null =
     ? { owner, until }
     : null;
 };
+/**
+ * The owner a new hold takes the job from, where that owner never handed it back: kept, with when
+ * its lease ended, for the ledger to settle the run it left open by. A launcher's hold names no
+ * run, and so does no owner at all. Kept by whichever writes over the dead owner first: the job's
+ * claim, for Cloud Run's retry of the killed attempt, or a launcher's request, for a job a save
+ * starts once the lease is over. Kept only by the claim, the second lost the record (the claim
+ * found a launcher's hold and nothing to settle), and that job read the dead run as still going.
+ */
+const lapsedFrom = (current: Control): { lapsed?: LapsedOwner } =>
+  current.owner !== null && current.owner !== "launching"
+    ? { lapsed: { owner: current.owner, until: current.until } }
+    : {};
 const controlOf = (raw: Record<string, unknown> | undefined): Control => {
   if (!raw) return { format: 1, generation: 0, task: null, owner: null, until: 0, state: "new" };
   if (
@@ -91,6 +103,7 @@ export const rebuildJobControl = (
             task,
             ...(!active && !deferred
               ? {
+                  ...lapsedFrom(current),
                   owner: "launching",
                   until: now() + REBUILD_JOB_LEASE_MS,
                   state: "queued",
@@ -108,15 +121,9 @@ export const rebuildJobControl = (
           (current.owner !== null && current.owner !== "launching" && current.until > now())
         )
           return { answer: null };
-        // Taken from an owner that never handed it back: kept, with when its lease ended, for the
-        // ledger to settle the run it left open by. A launcher's hold names no run.
-        const lapsed =
-          current.owner !== null && current.owner !== "launching"
-            ? { lapsed: { owner: current.owner, until: current.until } }
-            : {};
         const next = {
           ...current,
-          ...lapsed,
+          ...lapsedFrom(current),
           owner,
           until: now() + REBUILD_JOB_LEASE_MS,
           state: "starting",

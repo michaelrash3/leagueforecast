@@ -842,16 +842,23 @@ queued no check of its own. Two things end that. Cloud Run's retry of the killed
 found the job still in its name, its lease good for up to ninety seconds more, joined it
 as a second worker and ended clean, so nothing ran again until another save; a retry
 (`CLOUD_RUN_TASK_ATTEMPT` past 0) now waits that lease out once and claims the job, and
-joins only where the owner has renewed it. And a claim over an owner that never handed the
-job back keeps that owner and the end of its lease on the control document (`lapsed`): a
-live owner renews every ten seconds and stops itself after seventy without one, so the run
-had ended by then. The job that claims settles the open reservation by it before it
+joins only where the owner has renewed it. And whichever writes over an owner that never
+handed the job back keeps that owner and the end of its lease on the control document
+(`lapsed`): a live owner renews every ten seconds and stops itself after seventy without
+one, so the run had ended by then. That is the job's claim for Cloud Run's retry, and the
+launcher's request for a job a save starts once the lease is over, which writes its own
+hold over the dead owner before any job claims. Kept by the claim alone at first, the
+record was lost to that second job: it claimed over a launcher's hold, settled nothing,
+was put off as busy to the dead reservation's end, and the reserve after that charged the
+day whole. The job that claims settles the open reservation by the record before it
 reserves (`settleLostJob`): charged from the reservation to the lease's end and two
 minutes more (the start-up, a retry's wait and the reads between), at least Cloud Run's
 minute and at most what was reserved, and counted as the failure it was. The rest of the
-day's budget is there for the run that follows. Tested on the job itself with its worker
-and Firestore stood in (`rebuildJobRuntime.test.ts`); a kill on Cloud Run has not been
-watched.
+day's budget is there for the run that follows. An owner taken for dead that was only
+stalled is charged once all the same: a settle lands only on the run still open in its
+name, so whichever of the two settles second writes nothing. Tested on the job itself
+with its worker and Firestore stood in (`rebuildJobRuntime.test.ts`), by both ways in and
+with the first owner alive after all; a kill on Cloud Run has not been watched.
 
 **How long the boards wait, said on the board.** A job that defers ends with the saves
 it was carrying unpublished, and they had counted on it and queued no check of their own:
