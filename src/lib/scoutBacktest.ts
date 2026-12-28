@@ -19,6 +19,7 @@ import {
   type ScoutGame,
   type ScoutTeam,
 } from "./teamRankings";
+import { gamesInFitOrder } from "./teamRankings/fitOrder";
 import { clamp } from "./util";
 import { todayIsoDay } from "./date";
 import { dayInstant, RECENCY_SCHEMES, type RecencyScheme } from "./ratingRecency";
@@ -780,7 +781,11 @@ export type ClosedLevelCheck = {
   better: boolean;
 };
 
-/** A week's games as they are scored: what each side's shown rating is made of, and the result. */
+/**
+ * A week's games as they are scored: what each side's shown rating is made of, and the result.
+ * The games are in the order the cut's fit reads its own (`gamesInFitOrder`), whatever order the
+ * pool holds them in, since the level and its error are sums over them as they come.
+ */
 export type ClosedLevelCut = {
   from: string;
   to: string;
@@ -948,7 +953,13 @@ export const closedLevelCuts = (
     const fit = fitScoutYear(year, teams, games, train, ageGroups);
     const ids = fit.nodes.map((team) => team.id);
     const index = new Map(ids.map((id, at) => [id, at]));
-    const rows = yearFitGames(train);
+    /*
+     * The rows the fit read, in the order it read them (`fit.rated`, `fitOrder.ts`), not the
+     * games as the caller holds them: the recency weights' mean, the second solve and the sums
+     * below are each added in the rows' order, so read off `train` they turned in their last
+     * digits on the order the pool is stored in, and were no longer the fit's own rows.
+     */
+    const rows = yearFitGames(fit.rated);
     // Every start at its share of one run of level, and every game a draw with no age gap: what is
     // left of the normal equations' right-hand side is the starts alone.
     const unit = new Map<string, number>();
@@ -993,7 +1004,11 @@ export const closedLevelCuts = (
       fit.nodes.filter((team) => !team.placeholder && !team.nameOnly).map((team) => team.id)
     );
 
-    const kept = scored.filter(({ game }) => index.has(game.teamAId) && index.has(game.teamBId));
+    // In the fit's order too: the level and its error are sums over these games as they come.
+    const kept = gamesInFitOrder(
+      scored.filter(({ game }) => index.has(game.teamAId) && index.has(game.teamBId)),
+      ids
+    );
     const size = kept.length;
     const cut: ClosedLevelCut = {
       from: new Date(cutAt).toISOString().slice(0, 10),

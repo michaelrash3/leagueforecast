@@ -3328,6 +3328,11 @@ export type ScoutYearFit = {
  * age gap, and its recency weight, read over these games alone. Its own function so a second solve
  * over the very rows a year was fitted on can be made without rebuilding them some other way: the
  * starting level's re-measure (`compareClosedLevels`) solves each weekly cut once more.
+ *
+ * The very rows only when handed the fit's own games (`ScoutYearFit.rated`), which are in the
+ * fit's order (`fitOrder.ts`). The games a fit was given, in the caller's order, make the same
+ * rows in another order, and the weights' mean and every sum over the rows then differ from the
+ * fit's in their last digits; the re-measure read those until 28 December 2026.
  */
 export const yearFitGames = (rated: readonly RatedScoutGame[]): RatingGame[] => {
   const weights = recencyWeightsFor(rated.map(({ game }) => game));

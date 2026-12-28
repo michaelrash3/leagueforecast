@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fingerprint, poolFixture } from "../../../scripts/poolFixture";
+import { FIXTURE_TODAY, fingerprint, mulberry32, poolFixture } from "../../../scripts/poolFixture";
 import {
   AGE_GAPS_TO_TRY,
   backtestGames,
@@ -1096,5 +1096,29 @@ describe("the model check's answer, pinned", () => {
     expect(result.sampleSize).toBe(1130);
     expect(betterGap).toMatchObject({ value: 1.5, samples: 890 });
     expect(betterCap).toBeNull();
+  });
+
+  /*
+   * A backtest puts its games in playing order, a day's by their ids, before it cuts or fits
+   * (`backtestGames`), and numbers its clubs as those games name them, so nothing of it reads the
+   * order the pool is stored in. Checked on 28 December 2026, when the starting level's re-measure
+   * was found to (`closedLevels.test.ts`); with the ids' arm of that sort taken out, this fails.
+   */
+  it("is the same to the last digit from the same pool stored in another order", () => {
+    const shuffled = <T>(items: readonly T[], seed: number): T[] => {
+      const random = mulberry32(seed);
+      const out = items.slice();
+      for (let at = out.length - 1; at > 0; at -= 1) {
+        const other = Math.floor(random() * (at + 1));
+        [out[at], out[other]] = [out[other]!, out[at]!];
+      }
+      return out;
+    };
+    // The whole answer, the re-measure with it, on the fixture's own day.
+    const check = (teams: ScoutTeam[], games: ScoutGame[]) =>
+      checkTheModel("ag_10u_2027", teams, games, fixture.ageGroups, FIXTURE_TODAY);
+    const stored = check(fixture.teams, fixture.games);
+    expect(stored.closedLevels?.games).toBe(479);
+    expect(check(shuffled(fixture.teams, 3), shuffled(fixture.games, 5))).toStrictEqual(stored);
   });
 });

@@ -26,6 +26,7 @@ import {
   type ScoutGame,
   type ScoutTeam,
 } from "../teamRankings";
+import { gamesInFitOrder } from "../teamRankings/fitOrder";
 
 /*
  * The weekly re-measure of where a rating starts (`compareClosedLevels`): the level a club whose
@@ -252,20 +253,23 @@ describe("the fit at any level, from one more solve", () => {
     );
     const rating = (id: string) => shown(fit.ratings.get(id) ?? 0, held.effective.get(id) ?? 0);
     const known = new Set(ids);
-    return rated
-      .filter(({ game }) => {
-        const at = dayInstant(game.date);
-        return at >= cutAt && at < cutAt + 7 * DAY;
-      })
-      .filter(({ game }) => known.has(game.teamAId) && known.has(game.teamBId))
-      .map(({ game, ageGap }) =>
-        Math.abs(
-          rating(game.teamAId) -
-            rating(game.teamBId) +
-            ageGap * fit.ageGapRuns -
-            Math.max(-RATING_CAP, Math.min(RATING_CAP, ratedMargin(game)!))
-        )
-      );
+    // The week's games in the fit's order, which is the order a cut holds them in.
+    return gamesInFitOrder(
+      rated
+        .filter(({ game }) => {
+          const at = dayInstant(game.date);
+          return at >= cutAt && at < cutAt + 7 * DAY;
+        })
+        .filter(({ game }) => known.has(game.teamAId) && known.has(game.teamBId)),
+      ids
+    ).map(({ game, ageGap }) =>
+      Math.abs(
+        rating(game.teamAId) -
+          rating(game.teamBId) +
+          ageGap * fit.ageGapRuns -
+          Math.max(-RATING_CAP, Math.min(RATING_CAP, ratedMargin(game)!))
+      )
+    );
   };
 
   it("scores the held level as the board showed it", () => {
@@ -289,6 +293,17 @@ describe("the fit at any level, from one more solve", () => {
 });
 
 describe("the re-measure's answer on the seeded fixture, pinned", () => {
+  const fixture = poolFixture({ seed: 7, clubsPerPage: 300 });
+  const shuffled = <T>(items: readonly T[], seed: number): T[] => {
+    const random = mulberry32(seed);
+    const out = items.slice();
+    for (let at = out.length - 1; at > 0; at -= 1) {
+      const other = Math.floor(random() * (at + 1));
+      [out[at], out[other]] = [out[other]!, out[at]!];
+    }
+    return out;
+  };
+
   it("is the answer it was", () => {
     // Taken when the re-measure was written, on 17 October 2026, and again on 18 November 2026,
     // when the ridge fell to half a game (`SCOUT_SHRINKAGE`) and a league's start came to weigh
@@ -299,7 +314,12 @@ describe("the re-measure's answer on the seeded fixture, pinned", () => {
     // 1.4367817584283382, the four weeks -0.4995477642005628, 0.29844603964693767,
     // 0.6285719314116935 and 1.8310178002924997, and the paired reading -0.006834305913631655 on
     // 0.011060963722047077. Each moved by less than its own error; the games and clusters did not.
-    const fixture = poolFixture({ seed: 7, clubsPerPage: 300 });
+    //
+    // Re-taken in their last digits on 28 December 2026, when the re-measure came to read each
+    // cut's rows and its week's games in the fit's order rather than the pool's (below): the level
+    // read 0.1035818222727016 on 1.4165851527281341 and the four weeks -0.7051330955570403,
+    // -0.1630036548228818, 0.28005043523587336 and 1.328226541714317, none further off than
+    // 5e-15. The paired reading did not move.
     const check = compareClosedLevels(
       "ag_10u_2027",
       fixture.teams,
@@ -307,17 +327,38 @@ describe("the re-measure's answer on the seeded fixture, pinned", () => {
       fixture.ageGroups,
       FIXTURE_TODAY
     )!;
-    expect(check.level!).toBeCloseTo(0.1035818222727016, 9);
-    expect(check.standardError!).toBeCloseTo(1.4165851527281341, 9);
+    expect(check.level!).toBeCloseTo(0.1035818222727008, 9);
+    expect(check.standardError!).toBeCloseTo(1.4165851527281315, 9);
     expect([check.games, check.clusters]).toEqual([479, 335]);
     expect(check.weeks.map((week) => week.games)).toEqual([139, 68, 129, 143]);
-    [-0.7051330955570403, -0.1630036548228818, 0.28005043523587336, 1.328226541714317].forEach(
+    [-0.7051330955570413, -0.16300365482288526, 0.2800504352358755, 1.3282265417143124].forEach(
       (level, at) => expect(check.weeks[at]!.level!).toBeCloseTo(level, 9)
     );
     expect(check.paired!.by).toBeCloseTo(-0.0076835582130987175, 9);
     expect(check.paired!.standardError).toBeCloseTo(0.009374636600579404, 9);
     expect(check.paired!.samples).toBe(479);
     expect(check.better).toBe(false);
+  });
+
+  /*
+   * A fit reads its clubs and games in an order of its own (`fitOrder.ts`), and the re-measure
+   * has to read the fit's rows, not the caller's: until 28 December 2026 it built each cut's rows
+   * and scored each week's games in the order the pool was stored in, and with this fixture's
+   * games shuffled by seed 4 the level read 0.1035818222727041 for 0.1035818222727016, its error
+   * and all four weeks' levels moving with it in their last digits. Exactly equal, not close: a
+   * sum added in another order is the same to nine places and this would not see it.
+   */
+  it("is the same to the last digit from the same pool stored in another order", () => {
+    const check = (teams: ScoutTeam[], games: ScoutGame[]) =>
+      compareClosedLevels("ag_10u_2027", teams, games, fixture.ageGroups, FIXTURE_TODAY);
+    const stored = check(fixture.teams, fixture.games);
+    expect(stored?.level).not.toBeNull();
+    expect(check(fixture.teams, shuffled(fixture.games, 4)), "the games").toStrictEqual(stored);
+    expect(check(shuffled(fixture.teams, 2), fixture.games), "the roster").toStrictEqual(stored);
+    expect(
+      check(shuffled(fixture.teams, 3), shuffled(fixture.games, 5)),
+      "both shuffled"
+    ).toStrictEqual(stored);
   });
 });
 
