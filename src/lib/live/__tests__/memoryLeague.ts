@@ -19,6 +19,9 @@ import {
  * up, and it fails as any other does, or runs it again from the document as it now stands, which
  * holds the write; the store is given which. What the SDK does of the two, and when, is its own
  * business and not shown here: this is only each of them, made to happen.
+ *
+ * `loseCommit` is the failure that looks the same from the device and is its opposite: the commit
+ * never reaches the server, with no other device's write in its way, and the transaction fails.
  */
 export const memoryLeague = () => {
   const docs = new Map<string, Record<string, unknown>>();
@@ -28,6 +31,7 @@ export const memoryLeague = () => {
   let interference: (() => void) | null = null;
   let failure: string | null = null;
   let lost: "fails" | "runs again" | null = null;
+  let dropped = false;
   let holding: (() => void)[] | null = null;
   // The writes of transactions that landed, by the object the plan handed over: what a test may
   // know and no device can, whether a write it never heard the end of reached the document.
@@ -99,6 +103,10 @@ export const memoryLeague = () => {
         interference = null;
         meddle?.();
         if ((versions.get(docId) ?? 0) !== version) continue;
+        if (write && dropped) {
+          dropped = false;
+          throw Object.assign(new Error("unavailable"), { code: "unavailable" });
+        }
         if (write) {
           commit(docId, write);
           landed.add(write);
@@ -180,6 +188,10 @@ export const memoryLeague = () => {
     /** The next write lands and its answer is lost: the transaction then fails, or runs again. */
     loseAnswer: (then: "fails" | "runs again") => {
       lost = then;
+    },
+    /** The next write is lost on its way: nothing lands, and the transaction fails. */
+    loseCommit: () => {
+      dropped = true;
     },
     /** Arrivals wait until `release`, as a slow listener's do. */
     hold: () => {

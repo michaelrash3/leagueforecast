@@ -216,6 +216,34 @@ export const asShown = (
 };
 
 /**
+ * What the screen, `local`, holds otherwise than this device knew the document to (`known`), and
+ * the document as just read, `remote`, holds the same: a change made here and on another device
+ * alike. Nothing of it is sent, and it is known from here on all the same.
+ */
+export const heldAlike = (
+  known: SeasonSnapshot,
+  local: SeasonSnapshot,
+  remote: SeasonSnapshot
+): LeagueDocChange[] => {
+  const apart = new Set(fieldsChanged(remote, local));
+  return changesBetween(known, local).filter((change) => !apart.has(change.path.join("/")));
+};
+
+/**
+ * What another device had changed of the fields a write sets: the document the write is planned
+ * on, `remote`, against what this device knew of it, `known`, among `changes`. The write goes over
+ * these, and they are what the document held before it (`heldOf`).
+ */
+export const wroteOver = (
+  changes: readonly LeagueDocChange[],
+  known: SeasonSnapshot,
+  remote: SeasonSnapshot
+): LeagueDocChange[] => {
+  const set = new Set(changes.map((change) => change.path.join("/")));
+  return changesBetween(known, remote).filter((change) => set.has(change.path.join("/")));
+};
+
+/**
  * The document fields that differ between two seasons, an order counted only where the records
  * both hold are in two orders: one that gained or lost a record is as it was left, as the merge
  * reads it (`mergedOrder`).
@@ -228,56 +256,62 @@ const fieldsMoved = (from: SeasonSnapshot, to: SeasonSnapshot): string[] =>
   );
 
 /**
- * `known` with those of `changes` this device takes for landed, read off a version of the document
- * past the number they would have landed as, `remote`, and the season on screen, `local`: what
- * this device knew of the document, with as much of a write of its own as it may still call its
- * own.
+ * Those of `changes` this device takes for landed, read off a version of the document past the
+ * number they would have landed as, `remote`, and the season on screen, `local`: as much of a
+ * write of its own as it may still call its own, over what the document held of those fields
+ * before it, `known`. That is what this device knew of the document then, with what the write was
+ * planned over where another device had changed a field meanwhile (`wroteOver`).
  *
- * For a write this device sent and never heard the end of (`tried`, in `leagueSync.ts`), which is
- * taken to have landed, since it was sent a moment after the document was read:
+ * For a write this device sent and never heard the end of (`tried`, in `leagueSync.ts`). Nothing
+ * past the write's own number says whether it landed, so each field it changed is read for what
+ * the document and the screen hold of it:
  *
- * - a field the document holds as the write left it is the write's;
- * - a field the document holds otherwise, with the screen still as the write left it, is the
- *   write's too, replaced since by another device: counted as known, the screen's value is no
- *   change made here, and the document's stands. Left out, as it was at first, the screen's value
- *   read as a change still to send, and a score that had landed unheard went back over the other
- *   device's clear or correction of it, on every device;
- * - a field both the document and the screen hold otherwise is left as it was known, and is then
+ * - the document holds it as the write left it: the write's, landed;
+ * - the document holds something else again, neither the write's value nor what it held before
+ *   the write, and the screen is still as the write left it: another device has set the field
+ *   since. The write is taken to have landed and been replaced: counted as known, the screen's
+ *   value is no change made here, and the document's stands. Not counted, the screen's value read
+ *   as a change still to send, and a score that had landed unheard went back over the other
+ *   device's correction of it, on every device;
+ * - the document holds exactly what it held before the write, as if the write had never touched
+ *   the field: the write is taken not to have landed there, and the screen's value is a change
+ *   still to send. A commit lost on its way leaves exactly this, whatever else has been written
+ *   to the document since, and what was typed here must not be dropped on a guess;
+ * - the screen holds it otherwise than the write left it: left as it was known, and it is then
  *   another device's change, or this device's still to send, as it would be had the write never
  *   been tried.
  *
- * An order is as the write left it where the records both hold are in the write's order
- * (`fieldsMoved`): a game another device added since is no reorder.
+ * An order is as another has it where the records both hold are in the same order (`fieldsMoved`):
+ * a game another device added since is no reorder.
  *
- * What the presumption costs: a write that lost the race for its number, and was never read
- * against the version of that number (`settleTried`), is taken for one that landed and was
- * replaced, and what it carried is dropped from the screen. Nothing in the document tells the two
- * apart, and the other way round every score cleared elsewhere after its tab closed came back
- * (docs/data/cloud-league-and-edits.md, "A write that lands unheard").
+ * What the third reading costs: a write that did land, unheard, and was then put back on another
+ * device to exactly what the field held before (a score just entered cleared there, a rename
+ * renamed back), before this device had read the document again, reads the same as one that never
+ * landed, and is sent again: the score comes back, and its game with it if that was deleted.
+ * Nothing in the document tells the two apart, and a score that comes back can be cleared again,
+ * where one dropped may not be remembered (docs/data/cloud-league-and-edits.md, "A write that
+ * lands unheard").
  */
-export const withHeld = (
+export const heldOf = (
   known: SeasonSnapshot,
   changes: readonly LeagueDocChange[],
   remote: SeasonSnapshot,
   local: SeasonSnapshot
-): SeasonSnapshot => {
+): LeagueDocChange[] => {
   const would = withChanges(known, changes);
-  const moved = changesBetween(known, would);
-  if (moved.length === 0) return known;
   const elsewhere = new Set(fieldsMoved(would, remote));
   const here = new Set(fieldsMoved(would, local));
-  const held = moved.filter((change) => {
+  const since = new Set(fieldsMoved(known, remote));
+  return changesBetween(known, would).filter((change) => {
     const path = change.path.join("/");
-    return !elsewhere.has(path) || !here.has(path);
+    return !elsewhere.has(path) || (!here.has(path) && since.has(path));
   });
-  if (held.length === moved.length) return would;
-  return held.length === 0 ? known : withChanges(known, held);
 };
 
 /**
  * Whether `remote`, the version of the document at exactly the number `changes` would have landed
  * as, is that write: it holds every field as the write left it, and was saved at the moment the
- * write says it was. One write lands at each number, so this is sure where `withHeld` presumes.
+ * write says it was. One write lands at each number, so this is sure where `heldOf` is a reading.
  * The moment tells this device's write from another device's that left the same fields the same:
  * two clears of one score, of which only one landed.
  */

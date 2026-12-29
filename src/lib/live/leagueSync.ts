@@ -15,6 +15,8 @@ import {
 import {
   asShown,
   fieldsChanged,
+  heldAlike,
+  heldOf,
   guardedUndo,
   layOver,
   liveSeason,
@@ -23,7 +25,7 @@ import {
   unsaved,
   holdsWrite,
   withChanges,
-  withHeld,
+  wroteOver,
   writesFor,
   type SeasonEntry,
   type SeasonParts,
@@ -51,15 +53,18 @@ import type { LeagueRemote, LeagueStore } from "./leagueStore";
  *   that have landed since (`Landed`). An arrival is placed by its write number: one at or before
  *   the base is nothing new, and one past it holds exactly those of this device's writes numbered
  *   up to it. So a write of this device's is never taken for another device's change, and a value
- *   changed back to what it was is a change like any other.
+ *   changed back to what it was is a change like any other. What this device and another changed
+ *   alike is known too, from the version a write of this device's found it in (`heldAlike`).
  * - **A write that lands unheard** is the one case that numbering misses: the page closed with the
  *   write on its way, or the answer was lost and the transaction failed or ran again. So each
- *   write is noted before it goes, with the number it would land as (`tried`), and every version
- *   read after is read for the notes. The version of a note's own number says for sure whether the
- *   write landed (`settleTried`); a later one cannot, and the write is then taken to have landed,
- *   so that what another device has replaced since stays replaced (`withHeld`, which says what
- *   that costs). Without the note, a score entered, sent unheard and cleared again read as nothing
- *   changed here, and the score came back over the clear.
+ *   write is noted before it goes, with the number it would land as (`tried`), and the first
+ *   version read after settles the note (`settleTried`). The version of the note's own number says
+ *   for sure whether the write landed; a later one cannot, and each field the write changed is
+ *   then read off what the document and the screen hold of it (`heldOf`, which says what that
+ *   costs): replaced by another device where the document holds something else again, so that it
+ *   stays replaced, and never landed where the document holds what it held before the write, so
+ *   that what was typed here is still sent. Without the note, a score entered, sent unheard and
+ *   cleared again read as nothing changed here, and the score came back over the clear.
  * - **The base and the landed writes** are kept between visits (`leagueBase.ts`), always after the
  *   season itself has been written to this device's storage (`persist`), and only when storage took
  *   it, so what is kept is never ahead of what storage holds. A base is this season's only if it
@@ -296,56 +301,67 @@ export const startLeagueSync = ({
    * What the document holds as this device knows it: the base, with its landed writes to `upTo`.
    * Every landed write is past the base: one is added only past it, and a base taken in drops the
    * writes it holds (`takeIn`).
-   *
-   * Given the document as heard, `theirs`, and the season on screen, `local`, the writes tried
-   * before `upTo` are read off them too, each in its place among the landed ones by number
-   * (`withHeld`). One tried at `upTo` itself has been settled by then (`settleTried`).
+   * A write tried and not yet heard of is no part of it: the first version read at or past its
+   * number makes it one, or does not (`settleTried`).
    */
-  const effective = (
-    watch: Watch,
-    upTo = Number.POSITIVE_INFINITY,
-    theirs: SeasonSnapshot | null = null,
-    local: SeasonSnapshot | null = null
-  ): SeasonSnapshot | null => {
+  const effective = (watch: Watch, upTo = Number.POSITIVE_INFINITY): SeasonSnapshot | null => {
     if (!watch.base) return null;
-    const landed = watch.landed.filter((one) => one.rev <= upTo);
-    const tried = theirs && local ? watch.tried.filter((one) => one.rev <= upTo) : [];
-    if (!theirs || !local || tried.length === 0) {
-      const changes = landed.flatMap((one) => one.changes);
-      return changes.length === 0 ? watch.base : withChanges(watch.base, changes);
-    }
-    const writes = [
-      ...tried.map((one) => ({ ...one, own: one.own ?? one.changes, sure: false })),
-      ...landed.map((one) => ({ ...one, own: one.changes, sure: true })),
-    ].sort((a, b) => a.rev - b.rev);
-    return writes.reduce(
-      (season, one) =>
-        one.sure ? withChanges(season, one.changes) : withHeld(season, one.own, theirs, local),
-      watch.base
-    );
+    const changes = watch.landed.flatMap((one) => (one.rev <= upTo ? one.changes : []));
+    return changes.length === 0 ? watch.base : withChanges(watch.base, changes);
   };
 
   /**
-   * Settles the writes tried at exactly `rev` by the version of that number, `heardAs`, which
-   * says for sure what no later version can: one write lands at each number, so the version is a
-   * tried write or it is not (`holdsWrite`). The one it is has landed, and is counted with the
-   * landed; the rest never landed and never will, and are dropped, so what they carried is a
-   * change still to send. Whether anything was settled.
+   * Settles the writes tried up to `rev` by the version of that number, `heardAs`: the first
+   * version read since they were sent, the listener's or a transaction's own, and before anything
+   * else is made of it. Whether anything was settled.
    *
-   * At every version read, the listener's and a transaction's own, before anything is made of
-   * it. Left to the next version, a write that lost the race for its number would be taken to
-   * have landed there and been replaced since (`withHeld`), and the change it carried dropped.
+   * For one tried at exactly `rev` the version says for sure what no later one can: one write
+   * lands at each number, so the version is a tried write or it is not (`holdsWrite`). The one it
+   * is has landed, and is counted with the landed; the rest never landed and never will, and are
+   * dropped, so what they carried is a change still to send. Of several the version holds, the
+   * write is the one that carries most. Two are held at once only where both were stamped in the
+   * same millisecond, and all were planned on the version before, so a version that is one of
+   * them holds the other only as a part of it: a score sent and its commit lost, then sent again
+   * with a second score beside it. Taken for the first, the second score was no write of this
+   * device's, and cleared here before the version was heard, it came back as another device's.
+   *
+   * One tried before `rev` is read off the version field by field, against the season on screen,
+   * `local` (`heldOf`): what it is taken to have landed with is counted with the landed, at its
+   * own number, and the rest is as if it had never been tried. Once, at this version and no later
+   * one. Read again at each version after, a game added here whose write the first version held
+   * was read off a later one, where another device had deleted it, as a write that never landed:
+   * the game went back, though this device had by then written on with the game counted as the
+   * document's.
    */
-  const settleTried = (watch: Watch, heardAs: SeasonSnapshot, rev: number): boolean => {
-    const at = watch.tried.filter((one) => one.rev === rev);
-    if (at.length === 0) return false;
-    watch.tried = watch.tried.filter((one) => one.rev !== rev);
-    const landed = at.find((one) => holdsWrite(heardAs, one.changes));
-    // In order of number, as `effective` lays them: one tried may be settled after a later landed.
-    if (landed)
-      watch.landed = [...watch.landed, { rev, changes: landed.own ?? landed.changes }].sort(
-        (a, b) => a.rev - b.rev
-      );
+  const settleTried = (
+    watch: Watch,
+    heardAs: SeasonSnapshot,
+    rev: number,
+    local: SeasonSnapshot
+  ): boolean => {
+    const due = watch.tried.filter((one) => one.rev <= rev).sort((a, b) => a.rev - b.rev);
+    if (due.length === 0) return false;
+    watch.tried = watch.tried.filter((one) => one.rev > rev);
+    const theirs = unsaved(heardAs);
+    const written = due
+      .filter((one) => one.rev === rev && holdsWrite(heardAs, one.changes))
+      .sort((a, b) => b.changes.length - a.changes.length)[0];
+    for (const one of due) {
+      const known = effective(watch, one.rev);
+      const changes =
+        one.rev < rev
+          ? known &&
+            heldOf(
+              one.over ? withChanges(known, one.over) : known,
+              one.own ?? one.changes,
+              theirs,
+              local
+            )
+          : one === written && (one.own ?? one.changes);
+      // In order of number, as `effective` lays them: one tried may be settled after a later landed.
+      if (changes && changes.length > 0)
+        watch.landed = [...watch.landed, { rev: one.rev, changes }].sort((a, b) => a.rev - b.rev);
+    }
     return true;
   };
 
@@ -429,7 +445,7 @@ export const startLeagueSync = ({
     const open = seasons.get();
     const shown = watch === current && open.id === watch.id;
     const local = shown ? localOf(watch, open) : watch.local;
-    const mergeBase = effective(watch, rev, theirs, local);
+    const mergeBase = effective(watch, rev);
     watch.base = theirs;
     watch.baseRev = rev;
     watch.landed = watch.landed.filter((one) => one.rev > rev);
@@ -437,7 +453,9 @@ export const startLeagueSync = ({
     // lands only on the version it read, and the document is past that one now. One tried past it
     // was planned on this very version, which the screen now holds, another device's order with
     // it: from here the write is counted as it was sent, not as a screen that is no more had it.
-    watch.tried = watch.tried.flatMap(({ own: _shown, ...one }) => (one.rev > rev ? [one] : []));
+    watch.tried = watch.tried.flatMap(({ own: _shown, over: _held, ...one }) =>
+      one.rev > rev ? [one] : []
+    );
     if (shown) {
       const merged = layOver(mergeBase, local, theirs);
       if (!sameSeason(merged, local)) seasons.apply(keepParts(open.season, partsOf(merged)));
@@ -495,8 +513,8 @@ export const startLeagueSync = ({
       if (known && !sameSeason(watch.local, known)) schedule(watch);
       return;
     }
-    const settled = settleTried(watch, read.season, read.rev);
-    const mergeBase = effective(watch, read.rev, theirs, watch.local);
+    const settled = settleTried(watch, read.season, read.rev, watch.local);
+    const mergeBase = effective(watch, read.rev);
     if (!first && mergeBase) {
       // Another device's changes: what moved past what this device knew the document held, and
       // is not already held here.
@@ -584,16 +602,37 @@ export const startLeagueSync = ({
         if (otherSeason(watch, local, theirs)) return { write: null, result: { kind: "apart" } };
         // Run again after a write of this one's that landed unheard, the document holds that
         // write: read off it, so what changed on screen since is still a change made here.
-        if (settleTried(watch, read.season, read.rev)) keepBase(watch);
-        const mergeBase = effective(watch, read.rev, theirs, local);
+        if (settleTried(watch, read.season, read.rev, local)) keepBase(watch);
+        // What this device and another changed alike is known from this version on. Left as a
+        // change made here that is never sent, it met the other device's next change of the field
+        // as one made beside it, and went back over that: a game one device deleted, brought back
+        // by a score on each of two others, kept the score of the one that was behind over a
+        // correction made after everybody held the same. Only with the screen as it was when the
+        // write began: changed since, what it holds alike is not what this write is planned from.
+        const before = effective(watch, read.rev);
+        const alike =
+          noted && before && watch.local === local ? heldAlike(before, local, theirs) : [];
+        if (alike.length > 0) {
+          watch.landed = [...watch.landed, { rev: read.rev, changes: alike }].sort(
+            (a, b) => a.rev - b.rev
+          );
+          keepBase(watch);
+        }
+        const mergeBase = effective(watch, read.rev);
         const merged = layOver(mergeBase, local, theirs);
         const changes = writesFor(theirs, read.rev, merged, savedAt, read.schema);
         if (changes.length === 0) return { write: null, result: { kind: "none" } };
         const own = asShown(changes, mergeBase, local, theirs);
         if (noted) {
+          const over = mergeBase ? wroteOver(changes, mergeBase, theirs) : [];
           watch.tried = [
             ...watch.tried,
-            { rev: read.rev + 1, changes, ...(own === changes ? {} : { own }) },
+            {
+              rev: read.rev + 1,
+              changes,
+              ...(own === changes ? {} : { own }),
+              ...(over.length > 0 ? { over } : {}),
+            },
           ];
           keepBase(watch);
         }

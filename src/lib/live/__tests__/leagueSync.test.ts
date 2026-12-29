@@ -1254,29 +1254,186 @@ describe("what the review of 8af53e2 found", () => {
     }
   };
 
+  // The document ends holding neither the score sent nor what was known before it: a score
+  // entered and corrected elsewhere, and a score corrected here and cleared elsewhere.
   it.each([
-    ["clear", {}],
-    ["correction", { g1: score("4", "4") }],
-  ])("leaves another device's %s of a score whose write landed unheard", async (_what, after) => {
+    ["correction", {}, { g1: score("4", "4") }],
+    ["clear", { g1: score("1", "1") }, {}],
+  ])(
+    "leaves another device's %s of a score whose write landed unheard",
+    async (_what, before, after) => {
+      const parts = { ...PARTS, logs: before };
+      const cloud = shared(parts);
+      const a = deviceOn(cloud, parts);
+      const b = setup({ cloud, parts });
+      await settled();
+      // Entered, and the tab closed with the write on its way: it lands, and is never heard.
+      a.page.setLogs({ g1: score("3", "2") });
+      a.close();
+      await settled();
+      expect(b.seasons.get().season.logs).toEqual({ g1: score("3", "2") });
+      b.seasons.setSeason((prev) => ({ ...prev, logs: after }));
+      b.sync.settle();
+      await settled();
+      expect(b.cloudSeason().logs).toEqual(after);
+      // Opened again and nothing touched: the version heard is the one after the other device's.
+      a.reopen();
+      await settleAll([a.page, b]);
+      expect(b.cloudSeason().logs).toEqual(after);
+      expect(a.page.seasons.get().season.logs).toEqual(after);
+      expect(b.seasons.get().season.logs).toEqual(after);
+    }
+  );
+
+  /*
+   * What sending a write that reads as never landed costs, pinned as it falls: one that did land,
+   * unheard, and was then put back elsewhere to exactly what the document held before it. Nothing
+   * in the document tells that from a commit lost on its way, and it is sent again
+   * (docs/data/cloud-league-and-edits.md, "A write that lands unheard").
+   */
+  it.each([
+    [
+      "score entered here and cleared",
+      (prev: SeasonState) => ({ ...prev, logs: { g1: score("3", "2") } }),
+    ],
+    [
+      "team renamed here and renamed back",
+      (prev: SeasonState) => ({
+        ...prev,
+        teams: prev.teams.map((team) => (team.id === "A" ? { ...team, name: "Aces" } : team)),
+      }),
+    ],
+  ])("brings back a %s elsewhere, its write having landed unheard", async (_what, change) => {
+    const told = ({ teams, logs }: SeasonState) => ({ teams, logs });
     const cloud = shared();
     const a = deviceOn(cloud);
     const b = setup({ cloud });
     await settled();
-    // Entered, and the tab closed with the write on its way: it lands, and is never heard.
-    a.page.setLogs({ g1: score("3", "2") });
+    a.page.seasons.setSeason(change);
+    const changed = told(a.page.seasons.get().season);
     a.close();
     await settled();
-    expect(b.seasons.get().season.logs).toEqual({ g1: score("3", "2") });
-    b.seasons.setSeason((prev) => ({ ...prev, logs: after }));
+    expect(told(b.seasons.get().season)).toEqual(changed);
+    // Put back on the other device to what it was, which is what this one knew before its write.
+    b.seasons.setSeason((prev) => ({ ...prev, ...told(PARTS) }));
     b.sync.settle();
     await settled();
-    expect(b.cloudSeason().logs).toEqual(after);
-    // Opened again and nothing touched: the version heard is the one after the other device's.
+    expect(told(b.cloudSeason())).toEqual(told(PARTS));
     a.reopen();
     await settleAll([a.page, b]);
-    expect(b.cloudSeason().logs).toEqual(after);
-    expect(a.page.seasons.get().season.logs).toEqual(after);
-    expect(b.seasons.get().season.logs).toEqual(after);
+    expect(told(b.cloudSeason())).toEqual(changed);
+    expect(told(a.page.seasons.get().season)).toEqual(changed);
+    expect(told(b.seasons.get().season)).toEqual(changed);
+  });
+
+  it("sends a score whose commit was lost, two writes having landed elsewhere before the document is next read", async () => {
+    const cloud = shared();
+    const a = deviceOn(cloud);
+    const b = setup({ cloud });
+    await settled();
+    // Typed, and the connection gone before the commit reached the server: nothing lands, and the
+    // device hears nothing more. It holds a note of the document's second write.
+    a.page.setLogs({ g1: score("3", "2") });
+    cloud.loseCommit();
+    a.close();
+    await settled();
+    expect(b.cloudSeason().logs).toEqual({});
+    // The day's other scores are entered elsewhere: the second write and the third.
+    b.setLogs({ g2: score("5", "5") });
+    b.sync.settle();
+    await settled();
+    b.setLogs({ "Row 3": score("6", "6") });
+    b.sync.settle();
+    await settled();
+    // Back, the device reads the document two writes past its note, and without its score: as it
+    // was known before the write, so the score is still to send.
+    a.reopen();
+    await settleAll([a.page, b]);
+    const ended = { g1: score("3", "2"), g2: score("5", "5"), "Row 3": score("6", "6") };
+    expect(b.cloudSeason().logs).toEqual(ended);
+    expect(a.page.seasons.get().season.logs).toEqual(ended);
+    expect(b.seasons.get().season.logs).toEqual(ended);
+  });
+
+  it("sends a score typed over another device's clear, its commit lost and the clear never taken in", async () => {
+    const parts = { ...PARTS, logs: { g1: score("4", "1") } };
+    const cloud = shared(parts);
+    const a = deviceOn(cloud, parts);
+    await settled();
+    // The score is cleared elsewhere, and the listener here is slow: this device still knows it.
+    cloud.hold();
+    cloud.edit(DOC_ID, [{ path: ["logs", "g1"], remove: true }]);
+    // A new score typed over it. The write is planned on the document as cleared, and is lost.
+    a.page.setLogs({ g1: score("3", "2") });
+    cloud.loseCommit();
+    a.close();
+    await settled();
+    cloud.edit(DOC_ID, [{ path: ["logs", "g2"], value: score("5", "5") }]);
+    cloud.edit(DOC_ID, [{ path: ["logs", "g2"], value: score("6", "6") }]);
+    cloud.release();
+    // Back, the document holds no score for the game: not what this device knew before the write,
+    // but what the write was planned over, so the write never landed and the score is to send.
+    a.reopen();
+    await settleAll([a.page]);
+    const ended = { g1: score("3", "2"), g2: score("6", "6") };
+    expect(a.page.cloudSeason().logs).toEqual(ended);
+    expect(a.page.seasons.get().season.logs).toEqual(ended);
+  });
+
+  it("leaves a game deleted elsewhere, its write here having landed unheard and been written past", async () => {
+    const cloud = shared();
+    const a = deviceOn(cloud);
+    await settled();
+    // A game added, its write landing with the answer lost, and the listener slow.
+    cloud.hold();
+    a.page.seasons.setSeason(moved(["g1", "g2", "Row 3", "g4"], [game("g4", "B", "D")]));
+    cloud.loseAnswer("fails");
+    a.page.sync.settle();
+    await settled();
+    expect(ids(a.page.cloudSeason())).toEqual(["g1", "g2", "Row 3", "g4"]);
+    // A score from elsewhere, then one from here: this device's next write is planned on the
+    // document's third, which holds the game, and lands as its fourth.
+    cloud.edit(DOC_ID, [{ path: ["logs", "g1"], value: score("1", "1") }]);
+    a.page.setLogs({ g2: score("5", "5") });
+    a.page.sync.settle();
+    await settled();
+    expect(a.page.cloudSeason().logs).toEqual({ g1: score("1", "1"), g2: score("5", "5") });
+    // The tab closes having heard none of it, and the game is deleted on another device.
+    a.close();
+    cloud.release();
+    const b = setup({ cloud });
+    await settled();
+    b.seasons.setSeason(moved(["g1", "g2", "Row 3"]));
+    b.sync.settle();
+    await settled();
+    expect(ids(b.cloudSeason())).toEqual(["g1", "g2", "Row 3"]);
+    // Back, the document is as it was before the game was added: but the write that added it was
+    // read as landed off the document's third, and the deletion is another device's.
+    a.reopen();
+    await settleAll([a.page, b]);
+    expect(ids(b.cloudSeason())).toEqual(["g1", "g2", "Row 3"]);
+    expect(ids(a.page.seasons.get().season)).toEqual(["g1", "g2", "Row 3"]);
+  });
+
+  it("takes a correction made elsewhere to a score this device and another had entered alike", async () => {
+    const cloud = shared();
+    const a = deviceOn(cloud);
+    await settled();
+    // The same score entered on two devices, the other's first and the listener here slow: this
+    // one finds it in the document when it goes to send, and has nothing to send.
+    cloud.hold();
+    cloud.edit(DOC_ID, [{ path: ["logs", "g1"], value: score("3", "2") }]);
+    a.page.setLogs({ g1: score("3", "2") });
+    a.page.sync.settle();
+    await settled();
+    a.close();
+    cloud.edit(DOC_ID, [{ path: ["logs", "g1"], value: score("4", "4") }]);
+    cloud.release();
+    // Back: the score on screen is one the document held, not a change still to send.
+    a.reopen();
+    await settleAll([a.page]);
+    expect(a.page.cloudSeason().logs).toEqual({ g1: score("4", "4") });
+    expect(a.page.seasons.get().season.logs).toEqual({ g1: score("4", "4") });
   });
 
   it("leaves a correction heard after the answer was lost, no page having closed", async () => {
@@ -1359,11 +1516,37 @@ describe("what the review of 8af53e2 found", () => {
     expect(cloudSeason().logs).toEqual({ g1: score("3", "2"), g2: score("5", "5") });
   });
 
-  it("takes the document's for a score whose write never landed, once only a later version is heard", async () => {
-    // The one case nothing tells from its opposite, pinned as it falls: this device's note says
-    // the score was sent as the second write, and the version it hears next is the third, without
-    // the score. A score that landed and was cleared elsewhere reads the same, and is the likelier
-    // (docs/data/cloud-league-and-edits.md, "A write that lands unheard").
+  it("counts the whole of a write that landed after a commit of part of it was lost", async () => {
+    const cloud = shared();
+    const { setLogs, sync, seasons, cloudSeason } = setup({ cloud });
+    await settled();
+    // One score sent and the commit lost; sent again with a second beside it, which lands with
+    // its answer lost. Two notes of the document's second write, and the listener slow.
+    cloud.hold();
+    setLogs({ g1: score("3", "2") });
+    cloud.loseCommit();
+    sync.settle();
+    await settled();
+    expect(cloudSeason().logs).toEqual({});
+    setLogs({ g2: score("5", "5") });
+    cloud.loseAnswer("fails");
+    sync.settle();
+    await settled();
+    expect(cloudSeason().logs).toEqual({ g1: score("3", "2"), g2: score("5", "5") });
+    // The second score cleared before the write is heard: it holds both notes, and is the one
+    // with both scores, so the clear is a change made here.
+    seasons.setSeason((prev) => ({ ...prev, logs: { g1: score("3", "2") } }));
+    cloud.release();
+    await settleAll([{ sync }]);
+    expect(cloudSeason().logs).toEqual({ g1: score("3", "2") });
+    expect(seasons.get().season.logs).toEqual({ g1: score("3", "2") });
+  });
+
+  it("sends a score whose write never landed, once only a later version is heard", async () => {
+    // This device's note says the score was sent as the second write, which another device's then
+    // was, and the version it hears next is the third, without the score: as the document was
+    // known before the write, so the score is still to send. A score that landed and was cleared
+    // elsewhere reads the same, and is sent again too (the pin above).
     const cloud = shared();
     const a = deviceOn(cloud);
     await settled();
@@ -1377,8 +1560,9 @@ describe("what the review of 8af53e2 found", () => {
     cloud.edit(DOC_ID, [{ path: ["logs", "g2"], value: score("6", "6") }]);
     a.reopen();
     await settleAll([a.page]);
-    expect(a.page.cloudSeason().logs).toEqual({ g2: score("6", "6") });
-    expect(a.page.seasons.get().season.logs).toEqual({ g2: score("6", "6") });
+    const ended = { g1: score("3", "2"), g2: score("6", "6") };
+    expect(a.page.cloudSeason().logs).toEqual(ended);
+    expect(a.page.seasons.get().season.logs).toEqual(ended);
   });
 
   it("takes in another device's reorder that landed while a game added here was being sent", async () => {

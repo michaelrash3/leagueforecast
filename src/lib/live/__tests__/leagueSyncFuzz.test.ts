@@ -5,13 +5,19 @@ import type { Known } from "../leagueBase";
 import {
   decodeKey,
   docToSeason,
-  isRecord,
   readBack,
   seasonDocId,
   seasonToDoc,
   type LeagueDocChange,
 } from "../leagueDocs";
-import { fieldsChanged, liveSeason, sameSeason, unsaved, type SeasonEntry } from "../leagueLive";
+import {
+  fieldsChanged,
+  liveSeason,
+  sameSeason,
+  unsaved,
+  withChanges,
+  type SeasonEntry,
+} from "../leagueLive";
 import type { LeagueStore, LeagueWrite } from "../leagueStore";
 import { startLeagueSync } from "../leagueSync";
 import { memoryLeague } from "./memoryLeague";
@@ -21,11 +27,11 @@ import { memoryLeague } from "./memoryLeague";
  * memory, each doing at random what a person and a connection do: scores entered, cleared and
  * corrected, games added, deleted and reordered, a team renamed, a field typed in, arrivals held
  * back and let go, the connection lost and found, the page reloaded, the page killed where it
- * stands, the tab closed and left closed for a while, and a write landing with its answer lost.
- * And between a transaction's read and its write, where the store lets a test in (`interfere`),
- * up to three things more: a device nobody here is watching writes to the document, and the
- * devices here edit, let go of a field, close, reload or lose the connection. Then everything is
- * let settle, and two things must hold:
+ * stands, the tab closed and left closed for a while, a write landing with its answer lost, and a
+ * write lost on its way with nothing landing. And between a transaction's read and its write,
+ * where the store lets a test in (`interfere`), up to three things more: a device nobody here is
+ * watching writes to the document, and the devices here edit, let go of a field, close, reload or
+ * lose the connection. Then everything is let settle, and two things must hold:
  *
  * - every device shows the season the document holds, and is live;
  * - **an edit made where everybody agreed stands.** A score, a team's name, a game being there and
@@ -36,14 +42,18 @@ import { memoryLeague } from "./memoryLeague";
  *   devices did not hold the same, is a conflict either side may win, and says nothing.
  *
  * Every score and name is entered once in a run, so one found at the end is the edit that made it.
- * That leaves one thing unseen: the same change made on two devices apart, which the live store
- * does not settle well and the docs say so (docs/data/cloud-league-and-edits.md, "A write that
+ * That leaves the same change made on two devices apart unseen but for a game being there, which
+ * two devices can bring back with a score each (docs/data/cloud-league-and-edits.md, "A write that
  * lands unheard"). The order, which two devices can move the same way, is claimed only where every
- * device has taken the document's in (`agreed`).
+ * device has taken the document's in (`agreed`), and is no longer one device's once another has an
+ * order of its own to send (`placing`, `outplaced`): two orders made apart are settled toward the
+ * document's, as the merge says it does.
  *
- * One case is left unjudged, because no device can tell it from its opposite (`unsure`, and the
- * same part of the docs): a write that lost the race for its number and was not run again against
- * the version that beat it.
+ * One edit is left unjudged, because no device can tell it from its opposite (`putBack`, and the
+ * same part of the docs): a change that puts a thing back to what the document held of it before
+ * a write of another device's, that write having landed and that device having read no version
+ * of the document since. To that device the document then reads as if its write had never landed,
+ * and it sends the write again: the score comes back, and its game with it.
  *
  * What this found is told where each was fixed (`leagueSync.ts`, `leagueLive.ts`), and each reduces
  * to a test of its own in `leagueSync.test.ts` ("a write that landed unheard", "what the review of
@@ -51,7 +61,8 @@ import { memoryLeague } from "./memoryLeague";
  *
  * 300 runs here, in four to five seconds. `LEAGUE_FUZZ_RUNS=15000 LEAGUE_FUZZ_FROM=1 npx vitest
  * run` on this file is the long one, for a change to the live store: five minutes, and
- * `LEAGUE_FUZZ_FROM` is the first seed, so four of them side by side cover 60,000.
+ * `LEAGUE_FUZZ_FROM` is the first seed, so four of them side by side cover 60,000. A long run
+ * says how many of its runs left an edit unjudged (`--reporter=verbose` shows the line).
  */
 
 const ENTRY: SeasonEntry = { id: "spring", name: "Spring", createdAt: "2027-02-01T00:00:00.000Z" };
@@ -126,7 +137,8 @@ const valueOf = (thing: string, side: Side): string => {
 const thingsOf = (changes: readonly LeagueDocChange[]): string[] =>
   changes.flatMap(({ path }) => {
     const id = decodeKey(path[1] ?? "") ?? "";
-    if (path[0] === "logs" || path[0] === "matchups") return [`score:${id}`, `game:${id}`];
+    if (path[0] === "logs") return [`score:${id}`];
+    if (path[0] === "matchups") return [`game:${id}`];
     if (path[0] === "teams") return [`name:${id}`];
     return path[0] === "order" ? ["order"] : [];
   });
@@ -135,14 +147,11 @@ const thingsOf = (changes: readonly LeagueDocChange[]): string[] =>
  * One device: what its storage holds and the base it keeps, both outliving the page, and the page
  * open on it. A page that is closed hears nothing and runs nothing more, and nothing it does
  * reaches storage; a write it had already sent lands all the same, which is the case in hand.
- *
- * `unsure` is told what a write carried when it never landed and its transaction was not run
- * again against the version that took its number: either it failed there, or the document was two
- * writes on by the time it was read again. The device then holds a note of a write that never
- * was, which nothing it will ever hear tells from one that landed and was replaced.
  */
-const deviceOn = (cloud: Cloud, name: string, unsure: (by: string, things: string[]) => void) => {
+const deviceOn = (cloud: Cloud, name: string) => {
   const bases = new Map<string, Known>();
+  // Every write a page of this device handed the store, landed or not.
+  const sent: LeagueWrite[] = [];
   let stored: SeasonState = structuredClone(START);
 
   const open = () => {
@@ -163,32 +172,13 @@ const deviceOn = (cloud: Cloud, name: string, unsure: (by: string, things: strin
         }),
       update: (docId, plan) => {
         if (!life.open) return new Promise(() => {});
-        // The run before this one, where it wrote: what it sent, and the write it read.
-        let before: { write: LeagueWrite; rev: number } | null = null;
-        const lost = (readNext: number | null) => {
-          const one = before;
-          before = null;
-          if (!one || !("changes" in one.write) || cloud.landed(one.write)) return;
-          if (readNext === null || readNext > one.rev + 1)
-            unsure(name, thingsOf(one.write.changes));
-        };
-        const run = cloud.store.update(docId, (remote) => {
+        return cloud.store.update(docId, (remote) => {
           // A transaction run again after its page has gone has nobody to run it.
           if (!life.open) throw new Error("the page is closed");
-          const rev =
-            remote.exists && isRecord(remote.data) && typeof remote.data.rev === "number"
-              ? remote.data.rev
-              : 0;
-          lost(rev);
           const planned = plan(remote);
-          before = planned.write ? { write: planned.write, rev } : null;
+          if (planned.write) sent.push(planned.write);
           return planned;
         });
-        run.then(
-          () => {},
-          () => lost(null)
-        );
-        return run;
       },
     };
     const sync = startLeagueSync({
@@ -229,8 +219,18 @@ const deviceOn = (cloud: Cloud, name: string, unsure: (by: string, things: strin
     },
     /** What storage holds, which is all a page killed where it stands leaves behind. */
     stored: () => stored,
-    /** The document as this device last took it in, if it has. */
-    taken: (): Side | null => bases.get(DOC_ID)?.season ?? null,
+    /** What this device knows of the document, as it keeps it between pages. */
+    known: (): Known | null => bases.get(DOC_ID) ?? null,
+    /** Whether a write of this device's landed as the document's write `rev`. */
+    landedAs: (rev: number): boolean =>
+      sent.some(
+        (write) =>
+          "changes" in write &&
+          cloud.landed(write) &&
+          write.changes.some(
+            (change) => change.path[0] === "rev" && "value" in change && change.value === rev
+          )
+      ),
     /** The tab closed and opened again: it sends what it owes on the way out. */
     reload: () => {
       page.sync.stop();
@@ -254,7 +254,7 @@ const deviceOn = (cloud: Cloud, name: string, unsure: (by: string, things: strin
 };
 
 type Device = ReturnType<typeof deviceOn>;
-type Outcome = { ok: true } | { ok: false; why: string; trace: string[] };
+type Outcome = { ok: true; unjudged: number } | { ok: false; why: string; trace: string[] };
 
 const run = async (seed: number, devices: number, steps: number): Promise<Outcome> => {
   vi.clearAllTimers();
@@ -283,10 +283,9 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
   // Games ever deleted: one brought back by a score entered elsewhere goes where that device had
   // it, so the order of the rest is all an order claims.
   const deleted = new Set<string>();
+  let unjudged = 0;
   const all: Device[] = Array.from({ length: devices }, (_, index) =>
-    deviceOn(cloud, `D${index + 1}`, (by, things) => {
-      for (const thing of things) if (claims.get(thing)?.among.has(by)) claims.delete(thing);
-    })
+    deviceOn(cloud, `D${index + 1}`)
   );
   const inDocument = (): SeasonState => {
     const read = docToSeason(cloud.read(DOC_ID), DOC_ID);
@@ -307,23 +306,78 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
    * settles toward the document's (`mergedOrder`), as it says it does.
    */
   const agreed = (thing: string): boolean => {
-    const taken = thing === "order" ? all.map((one) => one.taken()) : [];
+    const taken = thing === "order" ? all.map((one) => one.known()?.season ?? null) : [];
     const held = [...sides(), ...taken].map((side) => (side ? valueOf(thing, side) : null));
     return held.every((one) => one === held[0]);
   };
+  /** Whether the games two orders share are in one order. */
+  const along = (a: string, b: string): boolean => {
+    const shared = (order: string, other: string) =>
+      order.split(" ").filter((id) => other.split(" ").includes(id));
+    return shared(a, b).join() === shared(b, a).join();
+  };
   /*
-   * Whether a device has an order of its own still to send without having moved anything: a game
-   * the document does not hold, which it added or is bringing back with a score, in front of one
-   * the document does. The merge puts such a game last in the write that carries it, and where the
-   * device had it goes as an order in the write after (`asShown`, in `leagueLive.ts`): beside a
-   * reorder made elsewhere meanwhile, that is two orders made apart.
+   * Whether a device has an order of its own still to send without having been seen to move
+   * anything. Either it holds the games otherwise than it knows the document to: the place it
+   * gave a game the document had lost, not yet sent. Or it holds a game the document does not and
+   * is about to send it, one it added or is bringing back with a score, in front of a game the
+   * document does hold: the merge puts such a game last in the write that carries it, and where
+   * the device had it goes as an order in the write after (`asShown`, in `leagueLive.ts`). Beside
+   * a reorder made elsewhere meanwhile, either is two orders made apart.
    */
   const placing = (device: Device): boolean => {
     const inDoc = new Set(inDocument().matchups.map((one) => one.id));
-    const side = device.shut ? device.stored() : device.page.seasons.get().season;
-    const first = side.matchups.findIndex((one) => !inDoc.has(one.id));
-    return first >= 0 && side.matchups.slice(first).some((one) => inDoc.has(one.id));
+    const known = device.known()?.season.matchups.map((one) => one.id) ?? [];
+    const held = device.shut ? [] : [device.page.seasons.get().season];
+    return [device.stored(), ...held].some((side) => {
+      const first = side.matchups.findIndex(
+        ({ id }) => !inDoc.has(id) && (side.logs[id] !== undefined || !known.includes(id))
+      );
+      return (
+        !along(valueOf("order", side), known.join(" ")) ||
+        (first >= 0 && side.matchups.slice(first).some((one) => inDoc.has(one.id)))
+      );
+    });
   };
+  /*
+   * An order somebody left is theirs to claim only until another device has one of its own to
+   * send, where the document does not hold theirs yet: asked after every step, since a device
+   * comes to be placing a game by what lands in the document as well as by what it does.
+   */
+  const outplaced = () => {
+    const claim = claims.get("order");
+    if (
+      claim &&
+      !along(valueOf("order", inDocument()), claim.value) &&
+      all.some((one) => !claim.among.has(one.name) && placing(one))
+    )
+      claims.delete("order");
+  };
+  /*
+   * Whether giving `thing` the `value` puts it back to what the document held of it before a write
+   * of another device's which carried it, landed, and is still unheard there, that device having
+   * read no version of the document since: the one edit no device can keep
+   * (docs/data/cloud-league-and-edits.md, "A write that lands unheard"). What the document held
+   * is read off what that device keeps, as the device itself reads it: its base and landed writes,
+   * with what the write was planned over (`over`). Unjudged from the moment it is made: whether
+   * that device reads the version of its write's own number first, and so learns the write
+   * landed, is not known then.
+   */
+  const putBack = (by: string, thing: string, value: string): boolean =>
+    all.some((one) => {
+      const known = one.known();
+      if (one.name === by || !known?.tried) return false;
+      const was = withChanges(
+        known.season,
+        known.landed.flatMap((write) => write.changes)
+      );
+      return known.tried.some((note) => {
+        if (!thingsOf(note.changes).includes(thing) || !one.landedAs(note.rev)) return false;
+        const held = valueOf(thing, note.over ? withChanges(was, note.over) : was);
+        // An order is put back where the games both hold are in the order they were.
+        return thing === "order" ? along(held, value) : held === value;
+      });
+    });
   /**
    * Notes `thing` given `value` by `by`, before the edit is made, so the sides are as they were.
    * Whether a game is there hangs on its score too (`leagueMerge.ts`: a deletion loses to an edit,
@@ -332,18 +386,30 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
   const edit = (by: string, thing: string, value: string) => {
     const claim = claims.get(thing);
     const [kind, id = ""] = thing.split(":");
-    if (agreed(thing) && (kind !== "game" || agreed(`score:${id}`)))
+    const everybody = agreed(thing) && (kind !== "game" || agreed(`score:${id}`));
+    const mine =
+      claim?.by === by &&
+      !(thing === "order" && all.some((one) => one.name !== by && placing(one)));
+    // A game deleted takes its score with it, and a score sent again brings its game back.
+    const back =
+      putBack(by, thing, value) || (value === "gone" && putBack(by, `score:${id}`, "none"));
+    if (back) {
+      // A score that comes back brings its game with it, over a deletion made meanwhile: whether
+      // the game is there is from here nobody's to go on changing alone.
+      const game = kind === "score" ? claims.get(`game:${id}`) : undefined;
+      // Counted where it takes a claim away, the edit's own or the game's to go on changing:
+      // anywhere else the edit says nothing anyway.
+      if (everybody || mine || claim?.value === value || game?.by) unjudged += 1;
+      claims.delete(thing);
+      if (game) game.by = "";
+    } else if (everybody)
       claims.set(thing, {
         by,
         value,
         among: new Set([by]),
         agreedOn: valueOf(thing, inDocument()),
       });
-    else if (
-      claim?.by === by &&
-      !(thing === "order" && all.some((one) => one.name !== by && placing(one)))
-    )
-      claim.value = value;
+    else if (mine) claim.value = value;
     else if (claim?.value !== value) claims.delete(thing);
     else {
       // Two devices leaving it the same: it stands, and is neither's to go on changing alone.
@@ -504,7 +570,11 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
       cloud.loseAnswer(then);
       return `answer lost, ${then}`;
     }
-    if (roll < 0.95 && !inside) {
+    if (roll < 0.91) {
+      cloud.loseCommit();
+      return "commit lost";
+    }
+    if (roll < 0.96 && !inside) {
       // Between the next transaction's read and its write, whoever's it is.
       cloud.interfere(() => {
         const did: string[] = [];
@@ -529,6 +599,7 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
       did = `wait ${ms}`;
     }
     await turns();
+    outplaced();
     trace.push(
       `${step} ${device.name} ${did} [${all.map((one) => (one.shut ? "shut" : one.page.view.state)).join()}]`
     );
@@ -581,7 +652,7 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
     if (ended !== left)
       return fail(`${thing} is ${ended}, left as ${left} by ${claim.by} where everybody agreed`);
   }
-  return { ok: true };
+  return { ok: true, unjudged };
 };
 
 const RUNS = Number(import.meta.env.LEAGUE_FUZZ_RUNS ?? 300);
@@ -599,10 +670,14 @@ describe("a season kept live on several devices at once", () => {
     `ends the same on every device with no edit lost, over ${RUNS} seeded runs from ${FROM}`,
     async () => {
       const failed: Outcome[] = [];
+      let unjudged = 0;
       for (let seed = FROM; seed < FROM + RUNS; seed += 1) {
         const out = await run(seed, seed % 3 === 0 ? 3 : 2, 60);
         if (!out.ok) failed.push(failed.length === 0 ? out : { ...out, trace: [] });
+        else if (out.unjudged > 0) unjudged += 1;
       }
+      if (import.meta.env.LEAGUE_FUZZ_RUNS !== undefined)
+        console.info(`${unjudged} of ${RUNS} runs from ${FROM} left an edit unjudged`);
       expect(failed).toEqual([]);
     },
     Math.max(60_000, RUNS * 150)
