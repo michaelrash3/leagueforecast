@@ -25,6 +25,7 @@ import {
   unsaved,
   holdsWrite,
   withChanges,
+  withOver,
   wroteOver,
   writesFor,
   type SeasonEntry,
@@ -445,7 +446,16 @@ export const startLeagueSync = ({
     const open = seasons.get();
     const shown = watch === current && open.id === watch.id;
     const local = shown ? localOf(watch, open) : watch.local;
-    const mergeBase = effective(watch, rev);
+    // A write tried and not yet heard of, planned on this very version, read it before the
+    // listener brought it, and what it went over is known by that (`over`). The fields it set are
+    // then as the screen has them, whatever was done to them since: a score typed over another
+    // device's that had not arrived here, the answer lost, and then cleared, was back at what this
+    // device had last taken in, so the other device's score came onto the screen as a change
+    // nobody here had touched, and went out as one made here once the write was heard to have
+    // landed, over the clear.
+    const before = effective(watch, rev);
+    const over = watch.tried.flatMap((one) => (one.rev === rev + 1 ? (one.over ?? []) : []));
+    const mergeBase = before && over.length > 0 ? withOver(before, over) : before;
     watch.base = theirs;
     watch.baseRev = rev;
     watch.landed = watch.landed.filter((one) => one.rev > rev);

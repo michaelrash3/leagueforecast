@@ -1355,6 +1355,39 @@ describe("what the review of 8af53e2 found", () => {
     expect(b.seasons.get().season.logs).toEqual(ended);
   });
 
+  it("sends a reorder whose commit was lost, after the commit of a game deleted was lost too", async () => {
+    const cloud = shared();
+    const a = deviceOn(cloud);
+    const b = setup({ cloud });
+    await settled();
+    // A game deleted here and the commit lost: nothing lands. The note of that write carries the
+    // order too, which is written whole, without the game.
+    a.page.seasons.setSeason(moved(["g2", "Row 3"]));
+    cloud.loseCommit();
+    a.page.sync.settle();
+    await settled();
+    // Then the two games left are swapped, and that commit is lost as well.
+    a.page.seasons.setSeason(moved(["Row 3", "g2"]));
+    cloud.loseCommit();
+    a.close();
+    await settled();
+    expect(ids(b.cloudSeason())).toEqual(["g1", "g2", "Row 3"]);
+    // Two scores entered elsewhere: the second write and the third.
+    b.setLogs({ g2: score("5", "5") });
+    b.sync.settle();
+    await settled();
+    b.setLogs({ "Row 3": score("6", "6") });
+    b.sync.settle();
+    await settled();
+    // Back, the device reads both notes off the third write. The document's order is as it was
+    // before either: neither landed, and the swap is still to send, with the deletion.
+    a.reopen();
+    await settleAll([a.page, b]);
+    expect(ids(b.cloudSeason())).toEqual(["Row 3", "g2"]);
+    expect(ids(a.page.seasons.get().season)).toEqual(["Row 3", "g2"]);
+    expect(ids(b.seasons.get().season)).toEqual(["Row 3", "g2"]);
+  });
+
   it("sends a score typed over another device's clear, its commit lost and the clear never taken in", async () => {
     const parts = { ...PARTS, logs: { g1: score("4", "1") } };
     const cloud = shared(parts);
@@ -1714,6 +1747,30 @@ describe("what the review of 8af53e2 found", () => {
     await settled();
     expect(cloudSeason().logs).toEqual({ g1: score("2", "2") });
     // Then cleared here, and only now does the listener bring the 1-9.
+    seasons.setSeason((prev) => ({ ...prev, logs: {} }));
+    cloud.release();
+    await settled();
+    expect(seasons.get().season.logs).toEqual({});
+    await settleAll([{ sync }]);
+    expect(cloudSeason().logs).toEqual({});
+    expect(seasons.get().season.logs).toEqual({});
+  });
+
+  it("keeps a clear made after a write whose answer was lost, the version it went over heard late", async () => {
+    const cloud = shared();
+    const { setLogs, sync, seasons, cloudSeason } = setup({ cloud });
+    await settled();
+    // Another device's score, which this device's listener is slow to bring.
+    cloud.hold();
+    cloud.edit(DOC_ID, [{ path: ["logs", "g1"], value: score("1", "9") }]);
+    // A score typed here, never having seen that one: the write reads the 1-9 and lands over it,
+    // and its answer is lost.
+    setLogs({ g1: score("2", "2") });
+    cloud.loseAnswer("fails");
+    sync.settle();
+    await settled();
+    expect(cloudSeason().logs).toEqual({ g1: score("2", "2") });
+    // Cleared here, and only now does the listener bring the 1-9, and this device's write after.
     seasons.setSeason((prev) => ({ ...prev, logs: {} }));
     cloud.release();
     await settled();

@@ -49,6 +49,11 @@ import { memoryLeague } from "./memoryLeague";
  * order of its own to send (`placing`, `outplaced`): two orders made apart are settled toward the
  * document's, as the merge says it does.
  *
+ * Nor is a clear or a deletion one everybody agreed on, where the thing left what the device
+ * making it knows the document to hold and came back to it in versions that device has still to
+ * hear (`cameBack`): heard one at a time, the first is to that device an edit made beside what it
+ * took away, and the edit wins.
+ *
  * One edit is left unjudged, because no device can tell it from its opposite (`putBack`, and the
  * same part of the docs): a change that puts a thing back to what the document held of it before
  * a write of another device's, that write having landed and that device having read no version
@@ -59,10 +64,11 @@ import { memoryLeague } from "./memoryLeague";
  * to a test of its own in `leagueSync.test.ts` ("a write that landed unheard", "what the review of
  * 8af53e2 found").
  *
- * 300 runs here, in four to five seconds. `LEAGUE_FUZZ_RUNS=15000 LEAGUE_FUZZ_FROM=1 npx vitest
+ * 300 runs here, in about five seconds. `LEAGUE_FUZZ_RUNS=15000 LEAGUE_FUZZ_FROM=1 npx vitest
  * run` on this file is the long one, for a change to the live store: five minutes, and
  * `LEAGUE_FUZZ_FROM` is the first seed, so four of them side by side cover 60,000. A long run
- * says how many of its runs left an edit unjudged (`--reporter=verbose` shows the line).
+ * says how many of its runs left an edit unjudged, and how many held an edit that was no claim
+ * only because a thing had come back unheard (`--reporter=verbose` shows the line).
  */
 
 const ENTRY: SeasonEntry = { id: "spring", name: "Spring", createdAt: "2027-02-01T00:00:00.000Z" };
@@ -254,7 +260,8 @@ const deviceOn = (cloud: Cloud, name: string) => {
 };
 
 type Device = ReturnType<typeof deviceOn>;
-type Outcome = { ok: true; unjudged: number } | { ok: false; why: string; trace: string[] };
+type Outcome =
+  { ok: true; unjudged: number; unheard: number } | { ok: false; why: string; trace: string[] };
 
 const run = async (seed: number, devices: number, steps: number): Promise<Outcome> => {
   vi.clearAllTimers();
@@ -284,6 +291,7 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
   // it, so the order of the rest is all an order claims.
   const deleted = new Set<string>();
   let unjudged = 0;
+  let unheard = 0;
   const all: Device[] = Array.from({ length: devices }, (_, index) =>
     deviceOn(cloud, `D${index + 1}`)
   );
@@ -309,6 +317,37 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
     const taken = thing === "order" ? all.map((one) => one.known()?.season ?? null) : [];
     const held = [...sides(), ...taken].map((side) => (side ? valueOf(thing, side) : null));
     return held.every((one) => one === held[0]);
+  };
+  // The versions the document has held, each read once.
+  const versions: { rev: number; season: SeasonState }[] = [];
+  /*
+   * Whether `thing` left what the device `by` knows the document to hold and came back to it, in
+   * versions that device has still to take in and another device wrote: a score entered elsewhere
+   * and cleared again, neither yet heard there. Every side then holds the same, and a clear or a
+   * deletion that device makes is still no edit everybody agreed on: it hears the versions one at
+   * a time, and the first is to it an edit made beside what it took away, which the edit wins
+   * (`leagueMerge.ts`). A game it deleted comes back with the score, and stays when the score
+   * goes.
+   */
+  const cameBack = (by: string, thing: string): boolean => {
+    for (const data of cloud.history(DOC_ID).slice(versions.length)) {
+      const read = docToSeason(data, DOC_ID);
+      if (!read.ok) throw new Error(`a version of the document is ${read.reason}`);
+      versions.push({ rev: typeof data.rev === "number" ? data.rev : 0, season: read.season });
+    }
+    const device = all.find((one) => one.name === by);
+    const known = device?.known();
+    if (!device || !known) return false;
+    const since = versions.filter((version) => version.rev >= known.rev);
+    const values = since.map((version) => valueOf(thing, version.season));
+    return (
+      since[0]?.rev === known.rev &&
+      values[0] === values[values.length - 1] &&
+      since.some(
+        (version, index) =>
+          index > 0 && values[index] !== values[index - 1] && !device.landedAs(version.rev)
+      )
+    );
   };
   /** Whether the games two orders share are in one order. */
   const along = (a: string, b: string): boolean => {
@@ -386,10 +425,16 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
   const edit = (by: string, thing: string, value: string) => {
     const claim = claims.get(thing);
     const [kind, id = ""] = thing.split(":");
-    const everybody = agreed(thing) && (kind !== "game" || agreed(`score:${id}`));
-    const mine =
+    // What a device takes away while it has still to hear the thing leave and come back.
+    const stale =
+      (value === "none" || value === "gone") &&
+      (cameBack(by, thing) || (kind === "game" && cameBack(by, `score:${id}`)));
+    const held = agreed(thing) && (kind !== "game" || agreed(`score:${id}`));
+    const owned =
       claim?.by === by &&
       !(thing === "order" && all.some((one) => one.name !== by && placing(one)));
+    if (stale && (held || owned)) unheard += 1;
+    const [everybody, mine] = [held && !stale, owned && !stale];
     // A game deleted takes its score with it, and a score sent again brings its game back.
     const back =
       putBack(by, thing, value) || (value === "gone" && putBack(by, `score:${id}`, "none"));
@@ -409,7 +454,7 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
         among: new Set([by]),
         agreedOn: valueOf(thing, inDocument()),
       });
-    else if (mine) claim.value = value;
+    else if (claim && mine) claim.value = value;
     else if (claim?.value !== value) claims.delete(thing);
     else {
       // Two devices leaving it the same: it stands, and is neither's to go on changing alone.
@@ -652,7 +697,7 @@ const run = async (seed: number, devices: number, steps: number): Promise<Outcom
     if (ended !== left)
       return fail(`${thing} is ${ended}, left as ${left} by ${claim.by} where everybody agreed`);
   }
-  return { ok: true, unjudged };
+  return { ok: true, unjudged, unheard };
 };
 
 const RUNS = Number(import.meta.env.LEAGUE_FUZZ_RUNS ?? 300);
@@ -671,13 +716,19 @@ describe("a season kept live on several devices at once", () => {
     async () => {
       const failed: Outcome[] = [];
       let unjudged = 0;
+      let unheard = 0;
       for (let seed = FROM; seed < FROM + RUNS; seed += 1) {
         const out = await run(seed, seed % 3 === 0 ? 3 : 2, 60);
         if (!out.ok) failed.push(failed.length === 0 ? out : { ...out, trace: [] });
-        else if (out.unjudged > 0) unjudged += 1;
+        else {
+          if (out.unjudged > 0) unjudged += 1;
+          if (out.unheard > 0) unheard += 1;
+        }
       }
       if (import.meta.env.LEAGUE_FUZZ_RUNS !== undefined)
-        console.info(`${unjudged} of ${RUNS} runs from ${FROM} left an edit unjudged`);
+        console.info(
+          `${unjudged} of ${RUNS} runs from ${FROM} left an edit unjudged, ${unheard} one made where a thing had come back unheard`
+        );
       expect(failed).toEqual([]);
     },
     Math.max(60_000, RUNS * 150)

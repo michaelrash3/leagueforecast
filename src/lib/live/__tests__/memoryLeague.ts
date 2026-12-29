@@ -36,6 +36,9 @@ export const memoryLeague = () => {
   // The writes of transactions that landed, by the object the plan handed over: what a test may
   // know and no device can, whether a write it never heard the end of reached the document.
   const landed = new WeakSet<object>();
+  // Every version a document has held, in the order they were written: what a test may read and
+  // no device can, what the document held between two versions a device took in.
+  const history = new Map<string, Record<string, unknown>[]>();
   const counts = { transactions: 0, writes: 0, runs: 0 };
 
   const remoteOf = (docId: string): LeagueRemote => {
@@ -67,6 +70,7 @@ export const memoryLeague = () => {
     if ("create" in write)
       docs.set(docId, structuredClone(write.create) as Record<string, unknown>);
     else applyTo(docId, write.changes);
+    history.set(docId, [...(history.get(docId) ?? []), structuredClone(docs.get(docId) ?? {})]);
     counts.writes += 1;
     bump(docId);
     tell(docId);
@@ -148,6 +152,8 @@ export const memoryLeague = () => {
       const data = docs.get(docId);
       return data ? structuredClone(data) : undefined;
     },
+    /** Every version the document has held, oldest first. */
+    history: (docId: string): readonly Record<string, unknown>[] => history.get(docId) ?? [],
     /** Another device writes the whole document. */
     put: (docId: string, data: object) => commit(docId, { create: data as never }),
     /** Another device writes some fields, one write past the last, as the rules hold it to. */

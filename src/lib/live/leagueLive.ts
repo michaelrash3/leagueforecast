@@ -230,6 +230,18 @@ export const heldAlike = (
 };
 
 /**
+ * `known` with what a write went over (`wroteOver`), but for an order: what this device knows the
+ * document to have held of the fields the write set, when the version the write was planned on
+ * comes to be laid over the screen. An order is left out because the order the write sent is the
+ * merged one, the other device's with it, and the screen's is still to take that in.
+ */
+export const withOver = (known: SeasonSnapshot, over: readonly LeagueDocChange[]): SeasonSnapshot =>
+  withChanges(
+    known,
+    over.filter((change) => !ORDERS.has(change.path[0] ?? ""))
+  );
+
+/**
  * What another device had changed of the fields a write sets: the document the write is planned
  * on, `remote`, against what this device knew of it, `known`, among `changes`. The write goes over
  * these, and they are what the document held before it (`heldOf`).
@@ -282,7 +294,12 @@ const fieldsMoved = (from: SeasonSnapshot, to: SeasonSnapshot): string[] =>
  *   been tried.
  *
  * An order is as another has it where the records both hold are in the same order (`fieldsMoved`):
- * a game another device added since is no reorder.
+ * a game another device added since is no reorder. One the document holds as the write left it is
+ * counted as the document's own list, not the write's. The write's is whole, and leaves out a game
+ * the same write deleted: where the deletion is not held with it, because the document holds the
+ * game, the list counted as known put that game last, which no version of the document had, and
+ * the document's order then read as moved since. A reorder made after, its commit lost like the
+ * deletion's, read by that as landed and replaced, and was dropped.
  *
  * What the third reading costs: a write that did land, unheard, and was then put back on another
  * device to exactly what the field held before (a score just entered cleared there, a rename
@@ -302,9 +319,14 @@ export const heldOf = (
   const elsewhere = new Set(fieldsMoved(would, remote));
   const here = new Set(fieldsMoved(would, local));
   const since = new Set(fieldsMoved(known, remote));
-  return changesBetween(known, would).filter((change) => {
+  let doc: LeagueDoc | null = null;
+  return changesBetween(known, would).flatMap((change) => {
     const path = change.path.join("/");
-    return !elsewhere.has(path) || (!here.has(path) && since.has(path));
+    if (elsewhere.has(path)) return !here.has(path) && since.has(path) ? [change] : [];
+    const field = change.path[0];
+    if (field !== "order" && field !== "teamOrder") return [change];
+    doc ??= seasonToDoc(unsaved(remote));
+    return [{ path: change.path, value: doc[field] }];
   });
 };
 
