@@ -10,4 +10,6 @@ interface ImportMetaEnv {
   readonly FIRESTORE_EMULATOR_HOST?: string;
   /** How many seeded runs `leagueSyncFuzz.test.ts` makes, where 300 is not enough: a test's only. */
   readonly LEAGUE_FUZZ_RUNS?: string;
+  /** The first seed of those runs, where a long run is split between processes: a test's only. */
+  readonly LEAGUE_FUZZ_FROM?: string;
 }

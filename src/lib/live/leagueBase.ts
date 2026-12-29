@@ -14,15 +14,30 @@ import { docToSeason, isRecord, seasonToDoc, type LeagueDocChange } from "./leag
  *
  * - **The writes it tried and never heard the end of**, each with the number it would have landed
  *   as: the page closed with one on its way, or its answer was lost. Whether one landed is read off
- *   the document when a version at or past its number is heard (`withHeld`). Kept before the write
- *   goes, since afterwards may be too late, and absent from a base an earlier build kept.
+ *   the first version of the document read after: for sure from the version of its own number
+ *   (`holdsWrite`), and as well as can be from a later one (`heldOf`). Kept before the write goes,
+ *   since afterwards may be too late, and absent from a base an earlier build kept.
  *
  * Kept per season, as its document, and read back through the same checks, so a damaged one is
  * simply not there.
  */
 export type Landed = { rev: number; changes: LeagueDocChange[] };
 
-export type Known = { season: SeasonSnapshot; rev: number; landed: Landed[]; tried?: Landed[] };
+/**
+ * A write tried: as it was sent, which is what the version of its number is known by, and, where
+ * that differs, as this device counts it once landed (`own`: an order as the screen had it, where
+ * another device had moved the list, `asShown` in `leagueLive.ts`). It is dropped once the version
+ * the write was planned on has been taken in (`takeIn`), and a note kept before there was an `own`
+ * reads as one without.
+ *
+ * And what the document held, as the write was planned, of the fields it set, where that was not
+ * what this device knew of them (`over`, `wroteOver` in `leagueLive.ts`): another device's change
+ * the write went over. It is what tells, from a later version, a field the write never reached
+ * from one changed since.
+ */
+export type Tried = Landed & { own?: LeagueDocChange[]; over?: LeagueDocChange[] };
+
+export type Known = { season: SeasonSnapshot; rev: number; landed: Landed[]; tried?: Tried[] };
 
 export type BaseKeeper = {
   read: (docId: string) => Known | null;
@@ -32,27 +47,35 @@ export type BaseKeeper = {
 
 const keyOf = (docId: string): string => `lf_league_base_${docId}_v1`;
 
-const landedOf = (raw: unknown): Landed[] | null => {
+const changesOf = (raw: unknown): LeagueDocChange[] | null => {
   if (!Array.isArray(raw)) return null;
-  const out: Landed[] = [];
-  for (const item of raw) {
-    if (!isRecord(item) || typeof item.rev !== "number" || !Array.isArray(item.changes))
+  const changes: LeagueDocChange[] = [];
+  for (const change of raw) {
+    if (
+      !isRecord(change) ||
+      !Array.isArray(change.path) ||
+      !change.path.every((part): part is string => typeof part === "string")
+    )
       return null;
-    const changes: LeagueDocChange[] = [];
-    for (const change of item.changes) {
-      if (
-        !isRecord(change) ||
-        !Array.isArray(change.path) ||
-        !change.path.every((part): part is string => typeof part === "string")
-      )
-        return null;
-      changes.push(
-        change.remove === true
-          ? { path: change.path, remove: true }
-          : { path: change.path, value: change.value }
-      );
-    }
-    out.push({ rev: item.rev, changes });
+    changes.push(
+      change.remove === true
+        ? { path: change.path, remove: true }
+        : { path: change.path, value: change.value }
+    );
+  }
+  return changes;
+};
+
+const landedOf = (raw: unknown): Tried[] | null => {
+  if (!Array.isArray(raw)) return null;
+  const out: Tried[] = [];
+  for (const item of raw) {
+    if (!isRecord(item) || typeof item.rev !== "number") return null;
+    const changes = changesOf(item.changes);
+    const own = item.own === undefined ? undefined : changesOf(item.own);
+    const over = item.over === undefined ? undefined : changesOf(item.over);
+    if (!changes || own === null || over === null) return null;
+    out.push({ rev: item.rev, changes, ...(own ? { own } : {}), ...(over ? { over } : {}) });
   }
   return out;
 };

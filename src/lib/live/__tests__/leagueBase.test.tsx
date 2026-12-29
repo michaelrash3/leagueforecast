@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SeasonSnapshot } from "../../storage";
 import { DEFAULT_SETTINGS } from "../../types";
-import { storedBases } from "../leagueBase";
-import { seasonDocId, seasonToDoc } from "../leagueDocs";
+import { storedBases, type Known } from "../leagueBase";
+import { seasonDocId, seasonToDoc, type LeagueDocChange } from "../leagueDocs";
 
 /*
  * What this device knows of each season's document, as this browser's storage keeps it: read back
@@ -48,6 +48,57 @@ describe("the bases this browser keeps", () => {
       JSON.stringify({ doc: seasonToDoc(SEASON, 5), landed: [] })
     );
     expect(storedBases.read(DOC_ID)?.rev).toBe(5);
+  });
+
+  it("reads the writes tried as the build before kept them, and as this one does", () => {
+    const sent: LeagueDocChange[] = [
+      { path: ["matchups", "g2"], value: { id: "g2", date: "4/3", away: "B", home: "A" } },
+      { path: ["order"], value: ["g1", "g2"] },
+      { path: ["logs", "g1"], remove: true },
+      { path: ["rev"], value: 4 },
+    ];
+    // As 8af53e2 kept a note: the number the write would land as, and the write.
+    window.localStorage.setItem(
+      `lf_league_base_${DOC_ID}_v1`,
+      JSON.stringify({
+        doc: seasonToDoc(SEASON, 3),
+        landed: LANDED,
+        tried: [{ rev: 4, changes: sent }],
+      })
+    );
+    expect(storedBases.read(DOC_ID)).toEqual({
+      season: SEASON,
+      rev: 3,
+      landed: LANDED,
+      tried: [{ rev: 4, changes: sent }],
+    });
+    // And with the write as this device counts it, where an order was shown otherwise.
+    const own: LeagueDocChange[] = sent.map((change) =>
+      change.path[0] === "order" ? { path: ["order"], value: ["g2", "g1"] } : change
+    );
+    const known: Known = {
+      season: SEASON,
+      rev: 3,
+      landed: LANDED,
+      tried: [{ rev: 4, changes: sent, own }],
+    };
+    storedBases.write(DOC_ID, known);
+    expect(storedBases.read(DOC_ID)).toEqual(known);
+  });
+
+  it("has no base where a note of a write tried is not one", () => {
+    const note = { rev: 4, changes: [{ path: ["rev"], value: 4 }] };
+    const kept = (tried: unknown) =>
+      window.localStorage.setItem(
+        `lf_league_base_${DOC_ID}_v1`,
+        JSON.stringify({ doc: seasonToDoc(SEASON, 3), landed: [], tried })
+      );
+    kept([note]);
+    expect(storedBases.read(DOC_ID)?.tried).toEqual([note]);
+    kept([{ ...note, own: "the order" }]);
+    expect(storedBases.read(DOC_ID)).toBeNull();
+    kept([{ ...note, own: [{ path: "order" }] }]);
+    expect(storedBases.read(DOC_ID)).toBeNull();
   });
 
   it("keeps none rather than the one before when a base will not fit", () => {

@@ -19,6 +19,9 @@ import {
  * up, and it fails as any other does, or runs it again from the document as it now stands, which
  * holds the write; the store is given which. What the SDK does of the two, and when, is its own
  * business and not shown here: this is only each of them, made to happen.
+ *
+ * `loseCommit` is the failure that looks the same from the device and is its opposite: the commit
+ * never reaches the server, with no other device's write in its way, and the transaction fails.
  */
 export const memoryLeague = () => {
   const docs = new Map<string, Record<string, unknown>>();
@@ -28,7 +31,14 @@ export const memoryLeague = () => {
   let interference: (() => void) | null = null;
   let failure: string | null = null;
   let lost: "fails" | "runs again" | null = null;
+  let dropped = false;
   let holding: (() => void)[] | null = null;
+  // The writes of transactions that landed, by the object the plan handed over: what a test may
+  // know and no device can, whether a write it never heard the end of reached the document.
+  const landed = new WeakSet<object>();
+  // Every version a document has held, in the order they were written: what a test may read and
+  // no device can, what the document held between two versions a device took in.
+  const history = new Map<string, Record<string, unknown>[]>();
   const counts = { transactions: 0, writes: 0, runs: 0 };
 
   const remoteOf = (docId: string): LeagueRemote => {
@@ -60,6 +70,7 @@ export const memoryLeague = () => {
     if ("create" in write)
       docs.set(docId, structuredClone(write.create) as Record<string, unknown>);
     else applyTo(docId, write.changes);
+    history.set(docId, [...(history.get(docId) ?? []), structuredClone(docs.get(docId) ?? {})]);
     counts.writes += 1;
     bump(docId);
     tell(docId);
@@ -96,7 +107,14 @@ export const memoryLeague = () => {
         interference = null;
         meddle?.();
         if ((versions.get(docId) ?? 0) !== version) continue;
-        if (write) commit(docId, write);
+        if (write && dropped) {
+          dropped = false;
+          throw Object.assign(new Error("unavailable"), { code: "unavailable" });
+        }
+        if (write) {
+          commit(docId, write);
+          landed.add(write);
+        }
         if (write && lost) {
           const then = lost;
           lost = null;
@@ -134,6 +152,8 @@ export const memoryLeague = () => {
       const data = docs.get(docId);
       return data ? structuredClone(data) : undefined;
     },
+    /** Every version the document has held, oldest first. */
+    history: (docId: string): readonly Record<string, unknown>[] => history.get(docId) ?? [],
     /** Another device writes the whole document. */
     put: (docId: string, data: object) => commit(docId, { create: data as never }),
     /** Another device writes some fields, one write past the last, as the rules hold it to. */
@@ -153,6 +173,8 @@ export const memoryLeague = () => {
         queueMicrotask(() => heard.error(Object.assign(new Error(code), { code })))
       );
     },
+    /** Whether `write`, as a transaction's plan returned it, reached the document. */
+    landed: (write: LeagueWrite): boolean => landed.has(write),
     /** How many listeners a season has. */
     listeners: (docId: string) => watchers.get(docId)?.size ?? 0,
     /** Another device deletes the season. */
@@ -172,6 +194,10 @@ export const memoryLeague = () => {
     /** The next write lands and its answer is lost: the transaction then fails, or runs again. */
     loseAnswer: (then: "fails" | "runs again") => {
       lost = then;
+    },
+    /** The next write is lost on its way: nothing lands, and the transaction fails. */
+    loseCommit: () => {
+      dropped = true;
     },
     /** Arrivals wait until `release`, as a slow listener's do. */
     hold: () => {
